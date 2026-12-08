@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#080d1d">
+<title>MAXI — Personal AI Command Center</title>
+<style>
+:root{
+  --bg:#070b18;--bg2:#0b1226;--panel:rgba(15,24,49,.82);--panel2:#111d39;
+  --line:rgba(127,158,226,.16);--line2:rgba(108,151,255,.3);
+  --text:#eef4ff;--muted:#91a2c5;--cyan:#49d8ff;--violet:#9b82ff;
+  --green:#48e0ae;--amber:#ffc978;--shadow:0 22px 65px rgba(0,0,0,.28);
+  --radius:20px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+ background:radial-gradient(ellipse at 18% -10%,rgba(45,94,190,.24),transparent 38%),radial-gradient(ellipse at 90% 8%,rgba(104,62,190,.16),transparent 30%),var(--bg)}
+button,input{font:inherit}
+button{color:inherit}
+button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.app{display:grid;grid-template-columns:258px minmax(0,1fr);min-height:100vh}
+.sidebar{height:100vh;position:sticky;top:0;padding:24px 16px 18px;background:rgba(7,12,27,.86);border-right:1px solid var(--line);backdrop-filter:blur(20px);display:flex;flex-direction:column;z-index:10}
+.brand{display:flex;align-items:center;gap:12px;padding:2px 8px 24px;border-bottom:1px solid var(--line)}
+.logo{width:44px;height:44px;border-radius:15px;display:grid;place-items:center;font-size:23px;font-weight:900;background:linear-gradient(140deg,#35d9ff,#6c55f5);box-shadow:0 8px 28px rgba(62,116,255,.35)}
+.brand b{font-size:20px;letter-spacing:3px}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.5px;margin-top:2px}
+.nav-label{font-size:10px;color:#687ba4;letter-spacing:1.8px;font-weight:800;padding:22px 12px 9px}
+.nav{display:grid;gap:5px}
+.nav button{width:100%;display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid transparent;border-radius:12px;background:transparent;color:#aebcda;text-align:left;cursor:pointer;transition:.2s}
+.nav button:hover{background:rgba(72,111,194,.12);color:white}
+.nav button.active{color:white;background:linear-gradient(100deg,rgba(42,130,207,.22),rgba(113,76,225,.2));border-color:rgba(105,145,255,.22);box-shadow:inset 3px 0 0 var(--cyan)}
+.nav .ico{width:20px;text-align:center;font-size:16px}
+.nav .nav-text{flex:1}.nav .nav-tag{font-size:9px;color:#7c8eb6;background:#182442;padding:3px 6px;border-radius:6px}
+.sidebar-bottom{margin-top:auto}
+.profile{display:flex;align-items:center;gap:10px;padding:13px;border:1px solid var(--line);border-radius:15px;background:rgba(17,29,57,.65)}
+.avatar{width:36px;height:36px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(135deg,#37cfff,#8255f4);font-weight:800}
+.profile b{display:block;font-size:12px}.profile small{color:var(--muted);font-size:10px}
+.status{display:flex;align-items:center;gap:7px;color:var(--green);font-size:10px;margin:0 3px 12px}
+.status-dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green)}
+main{width:100%;max-width:1700px;margin:auto;padding:28px 34px 36px;min-width:0}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:25px}
+.eyebrow{font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--cyan);font-weight:800}
+h1{font-size:26px;letter-spacing:-.7px;margin:4px 0}.subhead{color:var(--muted);margin:0;font-size:13px}
+.top-actions{display:flex;align-items:center;gap:10px}
+.icon-btn,.outline-btn{border:1px solid var(--line2);background:rgba(18,31,61,.75);border-radius:11px;padding:10px 12px;cursor:pointer;color:#dce8ff;transition:.2s}
+.icon-btn:hover,.outline-btn:hover{border-color:var(--cyan);background:#172b50}
+.top-clock{font-size:11px;color:#a9b9d9;border:1px solid var(--line);background:rgba(17,29,57,.65);padding:9px 12px;border-radius:10px}
+.hero{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.85fr);gap:16px}
+.panel{background:linear-gradient(145deg,rgba(17,29,59,.92),rgba(10,17,36,.9));border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.welcome{min-height:220px;padding:28px 30px;position:relative;overflow:hidden;isolation:isolate}
+.welcome:before{content:"";position:absolute;width:310px;height:310px;border-radius:50%;right:-65px;top:-160px;background:rgba(81,105,255,.18);filter:blur(5px);z-index:-1}
+.welcome:after{content:"";position:absolute;width:180px;height:180px;border:1px solid rgba(91,177,255,.18);border-radius:50%;right:55px;bottom:-125px;box-shadow:0 0 0 25px rgba(91,177,255,.035),0 0 0 50px rgba(91,177,255,.025);z-index:-1}
+.welcome h2{font-size:clamp(34px,4vw,49px);letter-spacing:-2px;line-height:1.05;margin:13px 0 8px}
+.gradient{background:linear-gradient(95deg,#5ce4ff 5%,#9d91ff 70%,#d6a6ff);background-clip:text;color:transparent}
+.welcome h3{font-size:17px;margin:0 0 7px}.welcome p{color:#a8b8d8;margin:0}
+.welcome-foot{display:flex;align-items:center;gap:8px;margin-top:23px;color:#8298c7;font-size:10px;letter-spacing:1.5px}
+.welcome-foot span{width:4px;height:4px;border-radius:50%;background:var(--cyan)}
+.system{padding:21px 22px}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px}
+.panel-title{font-weight:750;font-size:13px;letter-spacing:.1px}.muted-tag{font-size:9px;color:#8397c2;letter-spacing:1px;background:#172442;padding:5px 7px;border-radius:6px}
+.metric{display:grid;grid-template-columns:65px 1fr 38px;align-items:center;gap:10px;margin:16px 0;color:#aab9d8;font-size:11px}
+.track{height:6px;background:#1b294b;border-radius:20px;overflow:hidden}.track i{display:block;height:100%;border-radius:20px;background:linear-gradient(90deg,#39d5ff,#8e69ff)}
+.metric strong{text-align:right;color:#eaf2ff;font-size:11px}
+.voice{margin-top:16px;padding:19px 22px;display:flex;align-items:center;gap:18px;min-height:132px}
+.mic{width:66px;height:66px;flex:0 0 66px;border:1px solid rgba(73,216,255,.65);border-radius:50%;background:radial-gradient(circle at 35% 30%,#245b91,#17224a 72%);box-shadow:0 0 0 7px rgba(45,130,220,.09),0 0 28px rgba(35,136,255,.16);font-size:25px;cursor:pointer;transition:.2s}
+.mic:hover{transform:scale(1.04)}.mic.listening{border-color:var(--violet);box-shadow:0 0 0 10px rgba(150,105,255,.14),0 0 32px rgba(150,105,255,.35);animation:pulse 1.4s infinite}
+.voice-copy{flex:1;min-width:0}.voice-copy h3{margin:0 0 4px;font-size:16px}.voice-copy p{margin:0;color:var(--muted);font-size:12px}
+.wave{height:25px;display:flex;align-items:center;gap:3px;margin-top:10px}.wave span{width:3px;border-radius:4px;background:linear-gradient(#4ddfff,#9671ff);height:var(--h);opacity:.75}
+.voice-right{display:flex;align-items:center;gap:8px}
+.btn{border:1px solid rgba(112,150,230,.25);background:#172748;padding:9px 13px;border-radius:10px;cursor:pointer;font-size:11px;font-weight:700;transition:.2s}
+.btn:hover{filter:brightness(1.2);transform:translateY(-1px)}
+.btn.primary{border:0;background:linear-gradient(100deg,#168ec8,#6749d9);box-shadow:0 7px 20px rgba(55,108,225,.2)}
+.content{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(270px,.8fr);gap:16px;margin-top:16px}
+.features-panel{padding:21px}
+.features{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.feature{min-width:0;min-height:112px;text-align:left;padding:14px 12px;border:1px solid rgba(112,150,230,.16);border-radius:14px;background:linear-gradient(145deg,rgba(25,42,81,.78),rgba(13,23,48,.9));cursor:pointer;transition:.22s}
+.feature:hover{transform:translateY(-3px);border-color:rgba(73,216,255,.55);box-shadow:0 10px 24px rgba(0,0,0,.2),0 0 22px rgba(47,137,255,.08)}
+.ficon{display:block;font-size:21px;margin-bottom:10px}.feature b{display:block;font-size:11px}.feature small{display:block;color:#8ea2ca;font-size:9px;margin-top:4px;line-height:1.4}
+.rightcol{display:grid;gap:16px;align-content:start}
+.quick,.activity{padding:20px}
+.quick-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid rgba(127,158,226,.1);font-size:11px;color:#9eafd0}
+.quick-row:last-of-type{border-bottom:0}.quick-row strong{color:#e7efff;font-weight:650}
+.reminder-btn{width:100%;margin-top:13px}
+.activity-list{display:grid;gap:14px}.activity-item{display:flex;align-items:flex-start;gap:10px;font-size:11px;color:#dce6fa}
+.activity-dot{width:7px;height:7px;flex:0 0 7px;border-radius:50%;margin-top:5px;background:var(--cyan);box-shadow:0 0 10px rgba(73,216,255,.6)}
+.activity-item small{display:block;color:#8194bd;font-size:9px;margin-top:3px}
+.chatbox{display:flex;gap:9px;margin-top:16px;padding:9px;border:1px solid var(--line);border-radius:15px;background:rgba(13,22,44,.92);box-shadow:0 12px 35px rgba(0,0,0,.16)}
+.chatbox input{flex:1;min-width:0;border:0;background:transparent;padding:10px 12px;color:white;outline:none;font-size:12px}
+.chatbox input::placeholder{color:#7184ac}
+.send{width:42px;border:0;border-radius:11px;background:linear-gradient(135deg,#25bfe9,#704ce1);font-size:17px;cursor:pointer}
+.footer-note{text-align:center;color:#60749e;font-size:9px;letter-spacing:.5px;margin:12px 0 0}
+.toast{position:fixed;right:24px;bottom:24px;z-index:50;padding:12px 16px;border-radius:12px;background:#182b50;border:1px solid #466bb4;box-shadow:var(--shadow);color:#f1f6ff;max-width:min(360px,calc(100vw - 32px));opacity:0;transform:translateY(10px);pointer-events:none;transition:.25s;font-size:12px}
+.toast.show{opacity:1;transform:translateY(0)}
+.modal-bg{position:fixed;inset:0;z-index:40;background:rgba(1,5,15,.72);backdrop-filter:blur(8px);display:none;place-items:center;padding:18px}
+.modal-bg.show{display:grid}.modal{width:min(480px,100%);padding:24px;border-radius:20px;background:linear-gradient(145deg,#142449,#0b142d);border:1px solid rgba(115,153,240,.32);box-shadow:0 30px 100px #000b;animation:modalIn .2s ease}
+.modal-top{display:flex;justify-content:space-between;align-items:center;gap:10px}.modal h3{margin:0;font-size:18px}.modal p{color:#a9b9d8;line-height:1.7;font-size:12px;margin:14px 0}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.close-x{border:0;background:transparent;color:#9eb0d3;font-size:21px;cursor:pointer}
+.page-empty{padding:30px;min-height:340px}.page-empty h2{font-size:25px;margin:8px 0}.page-empty p{color:var(--muted);max-width:600px}.page-empty .page-symbol{font-size:35px}
+@keyframes pulse{50%{transform:scale(1.06)}}@keyframes modalIn{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@media(max-width:1150px){.app{grid-template-columns:220px minmax(0,1fr)}main{padding:24px}.features{grid-template-columns:repeat(3,minmax(0,1fr))}.content{grid-template-columns:1fr}.rightcol{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){.app{display:block}.sidebar{position:relative;height:auto;padding:13px 13px 10px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:0 4px 12px}.nav-label,.sidebar-bottom{display:none}.nav{display:flex;overflow-x:auto;padding-top:10px;gap:6px;scrollbar-width:none}.nav::-webkit-scrollbar{display:none}.nav button{width:auto;flex:0 0 auto;padding:9px 11px;font-size:11px}.nav .ico{display:none}.nav .nav-tag{display:none}main{padding:18px 13px 28px}.topbar{align-items:flex-start;margin-bottom:17px}.top-actions{gap:6px}.top-clock{display:none}h1{font-size:22px}.hero{grid-template-columns:1fr}.welcome{min-height:190px;padding:23px}.system{padding:18px}.voice{flex-wrap:wrap;padding:17px}.mic{width:58px;height:58px;flex-basis:58px}.voice-right{width:100%;padding-left:75px}.features{grid-template-columns:repeat(2,minmax(0,1fr))}.rightcol{grid-template-columns:1fr}.features-panel{padding:16px}.quick,.activity{padding:17px}.welcome h2{font-size:37px}}
+@media(max-width:390px){.top-actions .outline-btn{display:none}.features{gap:8px}.feature{padding:12px 10px}.welcome h2{font-size:33px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.modal{max-height:85vh;overflow-y:auto}#modalText{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+  <div class="brand"><div class="logo">M</div><div><b>MAXI</b><small>PERSONAL AI ASSISTANT</small></div></div>
+  <div class="nav-label">WORKSPACE</div>
+  <nav class="nav" id="nav">
+    <button class="active" data-page="Home"><span class="ico">⌂</span><span class="nav-text">Home</span></button>
+    <button data-page="Chat"><span class="ico">▣</span><span class="nav-text">Chat</span></button>
+    <button data-page="Voice Control"><span class="ico">◉</span><span class="nav-text">Voice Control</span><span class="nav-tag">NEW</span></button>
+    <button data-page="Computer Control"><span class="ico">▤</span><span class="nav-text">Computer Control</span></button>
+    <button data-page="File Manager"><span class="ico">▱</span><span class="nav-text">File Manager</span></button>
+    <button data-page="Browser & Web"><span class="ico">◎</span><span class="nav-text">Browser & Web</span></button>
+    <button data-page="Memory & History"><span class="ico">◷</span><span class="nav-text">Memory & History</span></button>
+    <button data-page="Daily Planner"><span class="ico">▦</span><span class="nav-text">Daily Planner</span></button>
+    <button data-page="Coding Assistant"><span class="ico">⌘</span><span class="nav-text">Coding Assistant</span></button>
+    <button data-page="Smart Tools"><span class="ico">✣</span><span class="nav-text">Smart Tools</span></button>
+    <button data-page="Plugins"><span class="ico">▧</span><span class="nav-text">Plugins</span></button>
+    <button data-page="Settings"><span class="ico">⚙</span><span class="nav-text">Settings</span></button>
+  </nav>
+  <div class="sidebar-bottom">
+    <div class="status"><span class="status-dot"></span> INTERFACE ONLINE · LOCAL PREVIEW</div>
+    <div class="profile"><div class="avatar">M</div><div><b>MAXI Assistant</b><small>Personal workspace</small></div></div>
+  </div>
+</aside>
+<main>
+  <header class="topbar">
+    <div><div class="eyebrow">PERSONAL AI COMMAND CENTER</div><h1 id="pageTitle">Welcome back <span class="gradient">✦</span></h1><p class="subhead" id="pageSub">Your workspace is ready. What shall we work on?</p></div>
+    <div class="top-actions"><div class="top-clock" id="clock">--:--</div><button class="outline-btn" id="helpBtn">Help</button><button class="icon-btn" id="settingsBtn" aria-label="Open settings">⚙</button></div>
+  </header>
+  <div id="homeView">
+    <section class="hero">
+      <div class="panel welcome"><div class="eyebrow">THINK · PLAN · CREATE · DO</div><h2 class="gradient">MAXI AI</h2><h3>Your personal digital command center.</h3><p>One workspace for ideas, conversations, tools and everyday workflows.</p><div class="welcome-foot">VOICE <span></span> AUTOMATION <span></span> INTELLIGENCE</div></div>
+      <div class="panel system"><div class="panel-head"><div class="panel-title">System overview</div><span class="muted-tag">UI PREVIEW</span></div>
+        <div class="metric"><span>CPU</span><div class="track"><i style="width:24%"></i></div><strong>24%</strong></div>
+        <div class="metric"><span>Memory</span><div class="track"><i style="width:48%"></i></div><strong>48%</strong></div>
+        <div class="metric"><span>Storage</span><div class="track"><i style="width:62%"></i></div><strong>62%</strong></div>
+        <div class="metric"><span>Battery</span><div class="track"><i style="width:85%;background:linear-gradient(90deg,#31d6a0,#83edc2)"></i></div><strong>85%</strong></div>
+      </div>
+    </section>
+    <section class="panel voice">
+      <button class="mic" id="mic" title="Preview voice control" aria-label="Toggle voice preview">🎙</button>
+      <div class="voice-copy"><h3 id="voiceTitle">Ready when you are</h3><p id="voiceText">Voice controls will connect to your Python assistant when you integrate the backend.</p><div class="wave" id="wave" aria-hidden="true"></div></div>
+      <div class="voice-right"><button class="btn" id="modeBtn">Assistant mode ▾</button><button class="btn primary" id="voicePageBtn">Voice workspace</button></div>
+    </section>
+    <section class="content">
+      <div class="panel features-panel"><div class="panel-head"><div class="panel-title">Explore MAXI</div><span class="muted-tag">12 MODULES</span></div><div class="features">
+        <button class="feature" data-feature="Voice Assistant"><span class="ficon">🎙️</span><b>Voice Assistant</b><small>Speech and voice commands</small></button>
+        <button class="feature" data-feature="Computer Control"><span class="ficon">🖥️</span><b>Computer Control</b><small>Desktop actions and workflows</small></button>
+        <button class="feature" data-feature="File Management"><span class="ficon">📂</span><b>File Management</b><small>Find and organize files</small></button>
+        <button class="feature" data-feature="Browser & Web"><span class="ficon">🌐</span><b>Browser & Web</b><small>Research and browsing</small></button>
+        <button class="feature" data-feature="AI Knowledge"><span class="ficon">🧠</span><b>AI Knowledge</b><small>Ask, learn and explore</small></button>
+        <button class="feature" data-feature="Coding Assistant"><span class="ficon">💻</span><b>Coding Assistant</b><small>Build and debug projects</small></button>
+        <button class="feature" data-feature="Memory System"><span class="ficon">🗄️</span><b>Memory System</b><small>Personal context and recall</small></button>
+        <button class="feature" data-feature="Daily Planner"><span class="ficon">🗓️</span><b>Daily Planner</b><small>Tasks and reminders</small></button>
+        <button class="feature" data-feature="Smart Tools"><span class="ficon">🛠️</span><b>Smart Tools</b><small>Everyday utilities</small></button>
+        <button class="feature" data-feature="Advanced Features"><span class="ficon">🚀</span><b>Advanced Features</b><small>OCR and workflows</small></button>
+        <button class="feature" data-feature="Android Integration"><span class="ficon">📱</span><b>Android Integration</b><small>Connected-device features</small></button>
+        <button class="feature" data-feature="Cloud Sync"><span class="ficon">☁️</span><b>Cloud Sync</b><small>Cross-device synchronization</small></button>
+      </div></div>
+      <aside class="rightcol">
+        <div class="panel quick"><div class="panel-head"><div class="panel-title">Quick overview</div><span class="muted-tag">LOCAL</span></div><div class="quick-row"><span>Today</span><strong id="date">—</strong></div><div class="quick-row"><span>Local time</span><strong id="time">—</strong></div><div class="quick-row"><span>Next reminder</span><strong style="color:var(--amber)">Not set</strong></div><button class="btn reminder-btn" id="reminderBtn">＋ Create reminder</button></div>
+        <div class="panel activity"><div class="panel-head"><div class="panel-title">Recent activity</div><span class="muted-tag">SESSION</span></div><div class="activity-list" id="activityList"><div class="activity-item"><span class="activity-dot"></span><div>MAXI workspace opened<small>Just now</small></div></div><div class="activity-item"><span class="activity-dot"></span><div>Interface preview ready<small>Just now</small></div></div></div></div>
+      </aside>
+    </section>
+    <form class="chatbox" id="chatForm"><input id="command" placeholder="Message MAXI or enter a command…" autocomplete="off" aria-label="Message MAXI"><button class="send" aria-label="Send message">➤</button></form>
+    <p class="footer-note">MAXI INTERFACE PREVIEW · CONNECT YOUR OWN PYTHON AI ENGINE AND AUTOMATION BACKEND</p>
+  </div>
+  <section class="panel page-empty" id="pageView" hidden><div class="page-symbol" id="pageSymbol">✦</div><div class="eyebrow">MAXI WORKSPACE</div><h2 id="workspaceTitle">Workspace</h2><p id="workspaceText">This area is ready for your implementation.</p><button class="btn primary" id="backHome">← Back to dashboard</button></section>
+</main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="modal-bg" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal"><div class="modal-top"><h3 id="modalTitle">MAXI</h3><button class="close-x" id="closeX" aria-label="Close dialog">×</button></div><p id="modalText"></p><div class="modal-foot"><button class="btn" id="closeModal">Close</button><button class="btn primary" id="modalAction">Got it</button></div></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const toast=$('#toast');let toastTimer;
+function notify(message){toast.textContent=message;toast.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove('show'),2600)}
+function log(message){const item=document.createElement('div');item.className='activity-item';const dot=document.createElement('span');dot.className='activity-dot';const body=document.createElement('div');body.textContent=message;const time=document.createElement('small');time.textContent='Just now';body.append(time);item.append(dot,body);$('#activityList').prepend(item);while($('#activityList').children.length>5)$('#activityList').lastElementChild.remove()}
+function openModal(title,message,action='Got it'){ $('#modalTitle').textContent=title;$('#modalText').textContent=message;$('#modalAction').textContent=action;$('#modal').classList.add('show');$('#closeModal').focus() }
+function closeModal(){ $('#modal').classList.remove('show') }
+$('#closeModal').onclick=closeModal;$('#closeX').onclick=closeModal;
+$('#modalAction').onclick=closeModal;
+$('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
+const descriptions={
+ 'Home':'Your overview of the MAXI workspace.',
+ 'Chat':'The conversation interface will connect to your Python AI engine. You can build the chat experience and connect your model here.',
+ 'Voice Control':'A dedicated space for speech input, text-to-speech output, wake-word handling and voice settings. Connect your audio pipeline here.',
+ 'Computer Control':'A workspace for approved desktop actions, app launching and automation workflows. Add permission checks before executing actions.',
+ 'File Manager':'A place to search, preview and organize files through your local Python backend.',
+ 'Browser & Web':'A workspace for web search, page summaries and browser-based workflows.',
+ 'Memory & History':'A place to review conversation history and manage the memory system you implement.',
+ 'Daily Planner':'A dashboard for tasks, schedules, reminders and routines.',
+ 'Coding Assistant':'A coding workspace for explanations, code generation and debugging.',
+ 'Smart Tools':'A collection of utilities and quick actions.',
+ 'Plugins':'Manage integrations and connected services.',
+ 'Settings':'Configure MAXI preferences, permissions, appearance and connected services.'
+};
+const symbols={'Home':'✦','Chat':'▣','Voice Control':'🎙','Computer Control':'🖥','File Manager':'📁','Browser & Web':'🌐','Memory & History':'◷','Daily Planner':'▦','Coding Assistant':'⌘','Smart Tools':'✣','Plugins':'▧','Settings':'⚙'};
+function showPage(page){
+ document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+ const home=page==='Home';$('#homeView').hidden=!home;$('#pageView').hidden=home;
+ $('#pageTitle').textContent=home?'Welcome back':page;
+ $('#pageSub').textContent=home?'Your workspace is ready. What shall we work on?':'Your '+page.toLowerCase()+' workspace.';
+ if(!home){$('#workspaceTitle').textContent=page;$('#workspaceText').textContent=descriptions[page]||'This workspace is ready for your implementation.';$('#pageSymbol').textContent=symbols[page]||'✦'}
+ log('Opened '+page);
+}
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button[data-page]');if(b)showPage(b.dataset.page)});
+$('#backHome').onclick=()=>showPage('Home');
+document.querySelectorAll('[data-feature]').forEach(b=>b.onclick=()=>{const name=b.dataset.feature;log('Opened '+name);openModal(name,'This module is part of your MAXI roadmap. The interface is ready for you to connect its real functionality in Python.')});
+$('#settingsBtn').onclick=()=>showPage('Settings');
+$('#helpBtn').onclick=()=>openModal('MAXI interface guide','Use the navigation to explore workspaces. The dashboard interactions are front-end previews; connect your own Python services for AI responses, voice processing and computer actions.');
+$('#modeBtn').onclick=()=>openModal('Assistant modes','Assistant mode focuses on answering and explaining. Execution mode can perform approved tasks. Autonomous workflows should always use clear permissions and confirmations. These are interface descriptions until you connect your backend.');
+$('#voicePageBtn').onclick=()=>showPage('Voice Control');
+let listening=false;$('#mic').onclick=()=>{listening=!listening;$('#mic').classList.toggle('listening',listening);$('#voiceTitle').textContent=listening?'Voice preview active':'Ready when you are';$('#voiceText').textContent=listening?'Visual preview only — microphone audio is not being processed yet.':'Voice controls will connect to your Python assistant when you integrate the backend.';notify(listening?'Voice preview activated':'Voice preview stopped');log(listening?'Voice preview started':'Voice preview stopped')};
+const wave=$('#wave');for(let i=0;i<38;i++){const bar=document.createElement('span');bar.style.setProperty('--h',(5+Math.abs(Math.sin(i*.68))*19)+'px');wave.append(bar)}
+$('#reminderBtn').onclick=()=>{const value=prompt('What should MAXI remind you about?');if(value&&value.trim()){log('Reminder drafted: '+value.trim());openModal('Reminder preview','“'+value.trim()+'” has been added to this demo session only. Connect persistent reminder storage in your Python backend to save it.') }};
+$('#chatForm').onsubmit=async e=>{e.preventDefault();const input=$('#command'),value=input.value.trim();if(!value)return;log('You: '+value);notify('MAXI is thinking…');input.value='';try{const res=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:value})});if(!res.ok)throw new Error(res.status);const data=await res.json();openModal('MAXI',data.reply);speak(data.reply)}catch(err){openModal('Connection problem','Could not reach MAXI. Check that the server is running.')}};function updateClock(){const d=new Date();$('#date').textContent=d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});$('#time').textContent=d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});$('#clock').textContent=d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}
+updateClock();setInterval(updateClock,1000);
+function speak(text){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[*#`]/g,'')))}
+['#closeModal','#closeX','#modalAction'].forEach(id=>$(id).addEventListener('click',()=>speechSynthesis.cancel()));
+const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+let recognizer=null;
+function resetMic(){recognizer=null;$('#mic').classList.remove('listening');$('#voiceTitle').textContent='Ready when you are';$('#voiceText').textContent='Click the microphone and speak.'}
+$('#mic').onclick=()=>{
+  if(!Recognition){notify('Voice input is not supported in this browser');return}
+  if(recognizer){recognizer.stop();return}
+  speechSynthesis.cancel();
+  recognizer=new Recognition();
+  recognizer.lang='en-IN';
+  recognizer.onresult=e=>{$('#command').value=e.results[0][0].transcript;$('#chatForm').requestSubmit()};
+  recognizer.onerror=e=>notify('Mic problem: '+e.error);
+  recognizer.onend=resetMic;
+  recognizer.start();
+  $('#mic').classList.add('listening');
+  $('#voiceTitle').textContent='Listening…';
+  $('#voiceText').textContent='Speak now.';
+};
+async function updateStats(){try{const res=await fetch('/stats');if(!res.ok)return;const data=await res.json();document.querySelectorAll('.metric').forEach(row=>{const value=data[row.querySelector('span').textContent];if(value==null)return;row.querySelector('i').style.width=value+'%';row.querySelector('strong').textContent=Math.round(value)+'%'})}catch(err){}}
+updateStats();setInterval(updateStats,5000);
+async function checkReminders(){try{const res=await fetch('/reminders/due');if(!res.ok)return;const data=await res.json();if(!data.reminders.length)return;const text='Reminder: '+data.reminders.join(', ');openModal('MAXI reminder',text);speak(text)}catch(err){}}
+setInterval(checkReminders,10000);
+const chatStyle=document.createElement('style');
+chatStyle.textContent='#chatLog{margin-top:16px;padding:16px;height:340px;overflow-y:auto;display:flex;flex-direction:column;gap:10px}.bubble{max-width:75%;flex-shrink:0;padding:10px 14px;border-radius:14px;white-space:pre-wrap;overflow-wrap:anywhere}.bubble.you{align-self:flex-end;background:#3b3fa8}.bubble.maxi{align-self:flex-start;background:#172748}';
+document.head.append(chatStyle);
+const chatLog=document.createElement('div');
+chatLog.id='chatLog';chatLog.className='panel';
+$('#chatForm').before(chatLog);
+function addBubble(who,text){const bubble=document.createElement('div');bubble.className='bubble '+who;bubble.textContent=text;chatLog.append(bubble);chatLog.scrollTop=chatLog.scrollHeight;return bubble}
+addBubble('maxi','Hi! How can I help you?');
+$('#chatForm').onsubmit=async e=>{
+  e.preventDefault();
+  const input=$('#command'),value=input.value.trim();
+  if(!value)return;
+  input.value='';
+  addBubble('you',value);
+  const answer=addBubble('maxi','Thinking…');
+  try{
+    const res=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:value})});
+    if(!res.ok)throw new Error(res.status);
+    const data=await res.json();
+    answer.textContent=data.reply;
+    speak(data.reply);
+  }catch(err){answer.textContent='Could not reach MAXI. Check that the server is running.'}
+  chatLog.scrollTop=chatLog.scrollHeight;
+};
+$('#nav').addEventListener('click',e=>{if(e.target.closest('[data-page="Chat"]')){showPage('Home');$('#chatForm').scrollIntoView()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')speechSynthesis.cancel()});
+let wakeOn=false,wakeRec=null,awakeUntil=0;
+const wakeBtn=document.createElement('button');
+wakeBtn.className='btn';
+$('.voice-right').prepend(wakeBtn);
+function setWake(on){
+  wakeOn=on;awakeUntil=0;
+  wakeBtn.textContent='Hey MAXI: '+(on?'ON':'OFF');
+  $('#mic').disabled=on;
+  if(!on&&wakeRec)wakeRec.abort();
+}
+function heard(text){
+  notify('Heard: '+text);
+  const match=text.match(/\b(?:hey|hi|hay|ok|okay|hello|helo|hallo)[ ,]+(?:maxi|maxie|maxy|maxxi|max|mexi|maxim)\b[ ,.!?]*(.*)/i);  let command='';
+  if(match){
+    command=match[1].trim();
+    if(!command){awakeUntil=Date.now()+8000;notify('Yes? Say your command');speak('Yes?');return}
+  }else if(Date.now()<awakeUntil){command=text.trim()}
+  if(!command)return;
+  awakeUntil=0;
+  $('#command').value=command;
+  $('#chatForm').requestSubmit();
+}
+function startWake(){
+  const rec=new Recognition();
+  rec.lang='en-IN';rec.continuous=true;
+  rec.onresult=e=>heard(e.results[e.results.length-1][0].transcript);
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='audio-capture'){setWake(false);notify('Mic problem: '+e.error)}};
+  rec.onend=()=>{wakeRec=null};
+  wakeRec=rec;
+  rec.start();
+}
+setInterval(()=>{
+  if(speechSynthesis.speaking){if(wakeRec)wakeRec.abort()}
+  else if(wakeOn&&!wakeRec&&!recognizer)startWake();
+},500);
+wakeBtn.onclick=()=>{if(!Recognition){notify('Voice input is not supported in this browser');return}setWake(!wakeOn)};
+setWake(!!Recognition);
+</script>
+</body>
+</html>
