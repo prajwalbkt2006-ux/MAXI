@@ -312,6 +312,17 @@ setInterval(()=>{
 },500);
 wakeBtn.onclick=()=>{if(!Recognition){notify('Voice input is not supported in this browser');return}setWake(!wakeOn)};
 setWake(!!Recognition);
+let wasSpeaking=false;
+const wakeHeard=heard;
+heard=function(text){
+  if(/^\s*(stop|bye|thank you|thanks)( maxi)?[.!]?\s*$/i.test(text)){awakeUntil=0;notify('Okay. Say Hey MAXI to talk again.');return}
+  wakeHeard(text);
+};
+setInterval(()=>{
+  const speaking=speechSynthesis.speaking;
+  if(wasSpeaking&&!speaking&&wakeOn){awakeUntil=Date.now()+15000;notify('I am listening…')}
+  wasSpeaking=speaking;
+},300);
 </script>
 </body>
 </html>

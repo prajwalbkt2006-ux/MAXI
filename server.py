@@ -194,13 +194,45 @@ def remember(message):
             return "Okay, I will remember that " + text + "."
         count = db.execute("DELETE FROM facts WHERE instr(lower(text), ?) > 0", (text.lower(),)).rowcount
     return f"I removed {count} saved fact(s) about {text}."
+def declare(name, description, **inputs):
+    return {
+        "name": name,
+        "description": description,
+        "parameters": {
+            "type": "object",
+            "properties": {key: {"type": kind} for key, kind in inputs.items()},
+            "required": list(inputs),
+        },
+    }
+
+
+TOOLS = types.Tool(function_declarations=[
+    declare("open_app", "Open an app or website. Use it whenever an app would help with what the user wants to do, for example calculator for calculations or notepad for writing notes", name="string"),    declare("web_search", "Search. site must be google or youtube", site="string", query="string"),
+    declare("set_reminder", "Set a reminder after some minutes", minutes="integer", task="string"),
+    declare("find_files", "Find files by a word in the file name", word="string"),
+])
+
+
+def run_tool(name, args):
+    if name == "open_app":
+        command = "open " + args["name"]
+        return open_app(command) or open_website(command) or "I could not find " + args["name"] + "."
+    if name == "web_search":
+        return open_website(f"search {args['site'].lower()} for {args['query']}")
+    if name == "set_reminder":
+        return set_reminder(f"remind me in {int(args['minutes'])} minutes to {args['task']}")
+    if name == "find_files":
+        return find_files("find file " + args["word"])
+    return None
 @app.post("/chat")
 def chat(data: Message):
     result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message)
     if result:
         return {"reply": result}
+
     models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"]
     contents = get_history() + [make_content("user", data.message)]
+    response = None
 
     for model in models:
         try:
@@ -208,17 +240,27 @@ def chat(data: Message):
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction="You are MAXI, a helpful personal assistant. Keep answers short and simple. If a computer command reaches you, say it was not recognised and nothing was done. Facts the user saved:\n" + get_facts(),                    thinking_config=types.ThinkingConfig(thinking_level="low"),
+                    system_instruction="You are MAXI, a helpful assistant. Keep answers short. When the user wants an action, call a tool. Never claim you did something without calling a tool. Facts the user saved:\n" + get_facts(),
+                    thinking_config=types.ThinkingConfig(thinking_level="low"),
+                    tools=[TOOLS],
                 ),
             )
-            if response.text:
-                save_chat(data.message, response.text)
-                print("Answered by:", model)
-                return {"reply": response.text}
+            print("Answered by:", model)
+            break
         except Exception as error:
             print("AI error from", model, ":", error)
 
-    return {"reply": "All AI models are busy or unavailable. Please try again in a few minutes."}
+    if response is None:
+        return {"reply": "All AI models are busy or unavailable. Please try again in a few minutes."}
+
+    if response.function_calls:
+        call = response.function_calls[0]
+        print("Tool:", call.name, call.args)
+        return {"reply": run_tool(call.name, call.args) or "I could not do that."}
+
+    reply = response.text or "Sorry, I did not understand."
+    save_chat(data.message, reply)
+    return {"reply": reply}
 
 @app.get("/stats")
 def stats():
