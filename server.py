@@ -1,4 +1,7 @@
 import os
+import ctypes
+from datetime import datetime
+from PIL import ImageGrab
 import sqlite3
 import psutil
 import re
@@ -194,9 +197,33 @@ def remember(message):
             return "Okay, I will remember that " + text + "."
         count = db.execute("DELETE FROM facts WHERE instr(lower(text), ?) > 0", (text.lower(),)).rowcount
     return f"I removed {count} saved fact(s) about {text}."
-def declare(name, description, **inputs):
+def pc_control(message):
+    action = message.lower().strip(" .!?")
+    keys = {"volume up": 0xAF, "volume down": 0xAE, "mute": 0xAD}
+    if action in keys:
+        for _ in range(1 if action == "mute" else 5):
+            ctypes.windll.user32.keybd_event(keys[action], 0, 0, 0)
+            ctypes.windll.user32.keybd_event(keys[action], 0, 2, 0)
+        return "Done: " + action + "."
+    if action in ("screenshot", "take a screenshot"):
+        folder = Path.home() / "Pictures" / "MAXI"
+        folder.mkdir(parents=True, exist_ok=True)
+        ImageGrab.grab().save(folder / f"shot-{datetime.now():%Y%m%d-%H%M%S}.png")
+        return "Screenshot saved in " + str(folder)
+    return None
+NOTES = Path.home() / "Documents" / "MAXI Notes"
+
+
+def write_document(title, content):
+    NOTES.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9 _-]", "", title).strip()[:40] or "note"
+    path = NOTES / f"{safe} {datetime.now():%Y%m%d-%H%M%S}.txt"
+    path.write_text(content, encoding="utf-8")
+    os.startfile(path)
+    return "Saved and opened: " + path.name + "\nFolder: Documents\\MAXI Notes"
+def declare(tool_name, description, **inputs):
     return {
-        "name": name,
+        "name": tool_name,
         "description": description,
         "parameters": {
             "type": "object",
@@ -207,9 +234,13 @@ def declare(name, description, **inputs):
 
 
 TOOLS = types.Tool(function_declarations=[
-    declare("open_app", "Open an app or website. Use it whenever an app would help with what the user wants to do, for example calculator for calculations or notepad for writing notes", name="string"),    declare("web_search", "Search. site must be google or youtube", site="string", query="string"),
+    declare("open_app", "Open an app or website. Use it whenever an app would help with what the user wants to do, for example calculator for calculations or notepad for writing notes", name="string"),
+    declare("web_search", "Search. site must be google or youtube", site="string", query="string"),
     declare("set_reminder", "Set a reminder after some minutes", minutes="integer", task="string"),
     declare("find_files", "Find files by a word in the file name", word="string"),
+    declare("open_file", "Open a document, picture or video by a word in its file name", word="string"),
+    declare("pc_control", "Control the PC. action must be volume up, volume down, mute or screenshot", action="string"),
+    declare("write_document", "ALWAYS use this when the user asks to write, draft, make or create any text such as a letter, essay, email, note, plan or code, or says save or notepad. Put the complete text in content. Never write the text in the chat reply", title="string", content="string"),
 ])
 
 
@@ -223,10 +254,16 @@ def run_tool(name, args):
         return set_reminder(f"remind me in {int(args['minutes'])} minutes to {args['task']}")
     if name == "find_files":
         return find_files("find file " + args["word"])
+    if name == "open_file":
+        return open_file(args["word"])
+    if name == "pc_control":
+        return pc_control(args["action"])
+    if name == "write_document":
+        return write_document(args["title"], args["content"])
     return None
 @app.post("/chat")
 def chat(data: Message):
-    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message)
+    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message)
     if result:
         return {"reply": result}
 
@@ -240,8 +277,7 @@ def chat(data: Message):
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction="You are MAXI, a helpful assistant. Keep answers short. When the user wants an action, call a tool. Never claim you did something without calling a tool. Facts the user saved:\n" + get_facts(),
-                    thinking_config=types.ThinkingConfig(thinking_level="low"),
+                    system_instruction="You are MAXI, a helpful assistant. Keep answers short. When the user wants an action, call one tool for each thing they ask. If the user asks you to write or create any text, always call write_document with the full text. Never paste long writing into the chat. Never claim you did something without calling a tool. Facts the user saved:\n" + get_facts(),                    thinking_config=types.ThinkingConfig(thinking_level="low"),
                     tools=[TOOLS],
                 ),
             )
