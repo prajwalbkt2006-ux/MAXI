@@ -221,6 +221,54 @@ def write_document(title, content):
     path.write_text(content, encoding="utf-8")
     os.startfile(path)
     return "Saved and opened: " + path.name + "\nFolder: Documents\\MAXI Notes"
+READABLE = (".txt", ".md", ".py", ".csv", ".json", ".html", ".docx", ".pdf")
+
+
+def read_text_file(path):
+    suffix = path.suffix.lower()
+    if suffix == ".docx":
+        from docx import Document
+        return "\n".join(p.text for p in Document(str(path)).paragraphs)
+    if suffix == ".pdf":
+        from pypdf import PdfReader
+        return "\n".join((page.extract_text() or "") for page in PdfReader(str(path)).pages[:15])
+    return path.read_text(encoding="utf-8", errors="ignore")
+
+
+def find_readable(word):
+    word = word.lower()
+    home = Path.home()
+    started = time.time()
+    for base in (home, home / "OneDrive"):
+        for folder in ("Desktop", "Documents", "Downloads"):
+            for root, folders, files in os.walk(base / folder):
+                folders[:] = [f for f in folders if not f.startswith(".") and f != "__pycache__"]
+                for name in files:
+                    if name.startswith(".") or word not in name.lower():
+                        continue
+                    if name.lower().endswith(READABLE):
+                        text = read_text_file(Path(root) / name).strip()
+                        if text:
+                            return Path(root) / name, text[:12000]
+                if time.time() - started > 10:
+                    return "The search took too long. Try a more specific word."
+    return "I could not find a readable file with " + word + " in its name."
+
+
+def answer_about_file(word, question):
+    found = find_readable(word)
+    if isinstance(found, str):
+        return found
+    path, text = found
+    prompt = f"File name: {path.name}\n\nFile content:\n{text}\n\nUser request: {question}\nAnswer briefly and simply."
+    for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"):
+        try:
+            response = client.models.generate_content(model=model, contents=prompt)
+            if response.text:
+                return path.name + ":\n" + response.text
+        except Exception as error:
+            print("AI error from", model, ":", error)
+    return "The AI is busy. Try again in a few minutes."
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -237,10 +285,10 @@ TOOLS = types.Tool(function_declarations=[
     declare("open_app", "Open an app or website. Use it whenever an app would help with what the user wants to do, for example calculator for calculations or notepad for writing notes", name="string"),
     declare("web_search", "Search. site must be google or youtube", site="string", query="string"),
     declare("set_reminder", "Set a reminder after some minutes", minutes="integer", task="string"),
-    declare("find_files", "Find files by a word in the file name", word="string"),
-    declare("open_file", "Open a document, picture or video by a word in its file name", word="string"),
+    declare("find_files", "ONLY list file names when the user asks to find or locate files. Never use this to read, open or summarize a file", word="string"),    declare("open_file", "Open a document, picture or video by a word in its file name", word="string"),
     declare("pc_control", "Control the PC. action must be volume up, volume down, mute or screenshot", action="string"),
-    declare("write_document", "ALWAYS use this when the user asks to write, draft, make or create any text such as a letter, essay, email, note, plan or code, or says save or notepad. Put the complete text in content. Never write the text in the chat reply", title="string", content="string"),
+    declare("write_document", "Use ONLY when the user clearly asks to save, store, or put the text in a file, notepad or document, for example: write a letter and save it. Never use it for questions, explanations or answers. Put the complete text in content", title="string", content="string"),
+    declare("read_file", "Read a text, Word or PDF file by a word in its file name, then answer the user's question about it, such as summarize it", word="string"),
 ])
 
 
@@ -261,9 +309,15 @@ def run_tool(name, args):
     if name == "write_document":
         return write_document(args["title"], args["content"])
     return None
+def read_command(message):
+    command = message.strip(" .!?")
+    match = re.fullmatch(r"(?:summari[sz]e|read|explain|tell me about) (?:my |the )?(.+?) file", command, re.IGNORECASE)
+    if not match:
+        return None
+    return answer_about_file(match.group(1), command)
 @app.post("/chat")
 def chat(data: Message):
-    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message)
+    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message)
     if result:
         return {"reply": result}
 
@@ -277,7 +331,8 @@ def chat(data: Message):
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction="You are MAXI, a helpful assistant. Keep answers short. When the user wants an action, call one tool for each thing they ask. If the user asks you to write or create any text, always call write_document with the full text. Never paste long writing into the chat. Never claim you did something without calling a tool. Facts the user saved:\n" + get_facts(),                    thinking_config=types.ThinkingConfig(thinking_level="low"),
+                    system_instruction="You are MAXI, a helpful assistant. Answer questions directly in the chat, even long ones like explain, define, or answer for 5 marks. When the user wants an action on the computer, call one tool for each thing they ask. Call write_document only when the user clearly says to save it, or to put it in a file, notepad or document. If the user asks about the content of one of their files, call read_file. Never claim you did something without calling a tool. Facts the user saved:\n" + get_facts(),
+                    thinking_config=types.ThinkingConfig(thinking_level="low"),
                     tools=[TOOLS],
                 ),
             )
@@ -290,9 +345,14 @@ def chat(data: Message):
         return {"reply": "All AI models are busy or unavailable. Please try again in a few minutes."}
 
     if response.function_calls:
-        call = response.function_calls[0]
-        print("Tool:", call.name, call.args)
-        return {"reply": run_tool(call.name, call.args) or "I could not do that."}
+        replies = []
+        for call in response.function_calls[:5]:
+            print("Tool:", call.name, call.args)
+            if call.name == "read_file":
+                replies.append(answer_about_file(call.args["word"], data.message))
+            else:
+                replies.append(run_tool(call.name, call.args) or "I could not do that.")
+        return {"reply": "\n".join(replies)}
 
     reply = response.text or "Sorry, I did not understand."
     save_chat(data.message, reply)

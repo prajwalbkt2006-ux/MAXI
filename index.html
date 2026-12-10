@@ -226,8 +226,8 @@ const wave=$('#wave');for(let i=0;i<38;i++){const bar=document.createElement('sp
 $('#reminderBtn').onclick=()=>{const value=prompt('What should MAXI remind you about?');if(value&&value.trim()){log('Reminder drafted: '+value.trim());openModal('Reminder preview','“'+value.trim()+'” has been added to this demo session only. Connect persistent reminder storage in your Python backend to save it.') }};
 $('#chatForm').onsubmit=async e=>{e.preventDefault();const input=$('#command'),value=input.value.trim();if(!value)return;log('You: '+value);notify('MAXI is thinking…');input.value='';try{const res=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:value})});if(!res.ok)throw new Error(res.status);const data=await res.json();openModal('MAXI',data.reply);speak(data.reply)}catch(err){openModal('Connection problem','Could not reach MAXI. Check that the server is running.')}};function updateClock(){const d=new Date();$('#date').textContent=d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});$('#time').textContent=d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});$('#clock').textContent=d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}
 updateClock();setInterval(updateClock,1000);
-function speak(text){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[*#`]/g,'')))}
-['#closeModal','#closeX','#modalAction'].forEach(id=>$(id).addEventListener('click',()=>speechSynthesis.cancel()));
+let lastSpoken='',spokenAt=0;
+function speak(text){lastSpoken=text.toLowerCase();spokenAt=Date.now();speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[*#`]/g,'')))}['#closeModal','#closeX','#modalAction'].forEach(id=>$(id).addEventListener('click',()=>speechSynthesis.cancel()));
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recognizer=null;
 function resetMic(){recognizer=null;$('#mic').classList.remove('listening');$('#voiceTitle').textContent='Ready when you are';$('#voiceText').textContent='Click the microphone and speak.'}
@@ -275,7 +275,8 @@ $('#chatForm').onsubmit=async e=>{
 };
 $('#nav').addEventListener('click',e=>{if(e.target.closest('[data-page="Chat"]')){showPage('Home');$('#chatForm').scrollIntoView()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')speechSynthesis.cancel()});
-let wakeOn=false,wakeRec=null,awakeUntil=0;
+let wakeOn=false,wakeRec=null,awakeUntil=0,ignoreUntil=0,lastText='',lastTime=0,wasSpeaking=false;
+const GREETING_WAKES=true;
 const wakeBtn=document.createElement('button');
 wakeBtn.className='btn';
 $('.voice-right').prepend(wakeBtn);
@@ -286,13 +287,23 @@ function setWake(on){
   if(!on&&wakeRec)wakeRec.abort();
 }
 function heard(text){
-  notify('Heard: '+text);
-  const match=text.match(/\b(?:hey|hi|hay|ok|okay|hello|helo|hallo)[ ,]+(?:maxi|maxie|maxy|maxxi|max|mexi|maxim)\b[ ,.!?]*(.*)/i);  let command='';
-  if(match){
-    command=match[1].trim();
-    if(!command){awakeUntil=Date.now()+8000;notify('Yes? Say your command');speak('Yes?');return}
-  }else if(Date.now()<awakeUntil){command=text.trim()}
-  if(!command)return;
+  const clean=text.trim(),now=Date.now();
+  if(!clean||speechSynthesis.speaking||now<ignoreUntil)return;
+  const said=clean.toLowerCase().replace(/[^a-z0-9 ]/g,'');
+  if(said===lastText&&now-lastTime<4000)return;
+  lastText=said;lastTime=now;
+  if(/^ye+s+ ?b/.test(said))return;
+  notify('Heard: '+clean);
+  if(/^(stop|bye|thank you|thanks)( maxi)?$/.test(said)){awakeUntil=0;notify('Okay. Say Maxi or Hello to talk again.');return}
+  const names='maxi|maxie|maxy|maxxi|max|mexi|maxim';
+  const greet='hey|hi|hay|ok|okay|hello|helo|hallo';
+  const byName=clean.match(new RegExp('^(?:(?:'+greet+')[ ,]+)?(?:'+names+')\\b[ ,.!?]*(.*)$','i'));
+  let command='';
+  if(byName){command=byName[1].trim()}
+  else if(GREETING_WAKES&&new RegExp('^(?:'+greet+')[ ,.!?]*$','i').test(clean)){command=''}
+  else if(now<awakeUntil){command=clean}
+  else return;
+  if(!command){awakeUntil=now+8000;notify('Yes boss');speak('Yes boss');return}
   awakeUntil=0;
   $('#command').value=command;
   $('#chatForm').requestSubmit();
@@ -300,29 +311,21 @@ function heard(text){
 function startWake(){
   const rec=new Recognition();
   rec.lang='en-IN';rec.continuous=true;
-  rec.onresult=e=>heard(e.results[e.results.length-1][0].transcript);
+  rec.onresult=e=>{const r=e.results[e.results.length-1];if(r.isFinal)heard(r[0].transcript)};
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='audio-capture'){setWake(false);notify('Mic problem: '+e.error)}};
   rec.onend=()=>{wakeRec=null};
   wakeRec=rec;
   rec.start();
 }
 setInterval(()=>{
-  if(speechSynthesis.speaking){if(wakeRec)wakeRec.abort()}
+  const speaking=speechSynthesis.speaking;
+  if(wasSpeaking&&!speaking&&wakeOn){awakeUntil=Date.now()+15000;ignoreUntil=Date.now()+1500;notify('I am listening…')}
+  wasSpeaking=speaking;
+  if(speaking){if(wakeRec)wakeRec.abort()}
   else if(wakeOn&&!wakeRec&&!recognizer)startWake();
-},500);
+},300);
 wakeBtn.onclick=()=>{if(!Recognition){notify('Voice input is not supported in this browser');return}setWake(!wakeOn)};
 setWake(!!Recognition);
-let wasSpeaking=false;
-const wakeHeard=heard;
-heard=function(text){
-  if(/^\s*(stop|bye|thank you|thanks)( maxi)?[.!]?\s*$/i.test(text)){awakeUntil=0;notify('Okay. Say Hey MAXI to talk again.');return}
-  wakeHeard(text);
-};
-setInterval(()=>{
-  const speaking=speechSynthesis.speaking;
-  if(wasSpeaking&&!speaking&&wakeOn){awakeUntil=Date.now()+15000;notify('I am listening…')}
-  wasSpeaking=speaking;
-},300);
 </script>
 </body>
 </html>
