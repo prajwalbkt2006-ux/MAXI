@@ -1,4 +1,5 @@
 import os
+import io
 import ctypes
 from datetime import datetime
 from PIL import ImageGrab
@@ -269,6 +270,98 @@ def answer_about_file(word, question):
         except Exception as error:
             print("AI error from", model, ":", error)
     return "The AI is busy. Try again in a few minutes."
+def look_at_screen(question):
+    time.sleep(4)
+    shot = ImageGrab.grab()
+    shot.thumbnail((1600, 1600))
+    buffer = io.BytesIO()
+    shot.save(buffer, format="PNG")
+    image = types.Part.from_bytes(data=buffer.getvalue(), mime_type="image/png")
+    prompt = "This is the user's screen. " + question + " Answer briefly and simply."
+    for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"):
+        try:
+            response = client.models.generate_content(model=model, contents=[image, prompt])
+            if response.text:
+                return response.text
+        except Exception as error:
+            print("AI error from", model, ":", error)
+    return "The AI is busy. Try again in a few minutes."
+
+
+def screen_command(message):
+    command = message.strip(" .!?")
+    starts = r"(look|read|check|see|what|explain|describe|tell|help)"
+    if re.match(starts, command, re.IGNORECASE) and re.search(r"\b(my|the|this) screen\b", command, re.IGNORECASE):
+        return look_at_screen(command)
+    return None
+BLOCKED = (".exe", ".bat", ".cmd", ".ps1", ".msi", ".vbs", ".js", ".lnk", ".scr", ".com", ".reg")
+
+
+def open_file(word):
+    word = word.lower().strip()
+    home = Path.home()
+    started = time.time()
+    found = []
+    for base in (home, home / "OneDrive"):
+        for folder in ("Desktop", "Documents", "Downloads"):
+            for root, folders, files in os.walk(base / folder):
+                folders[:] = [f for f in folders if not f.startswith(".") and f != "__pycache__"]
+                for name in files:
+                    if word in name.lower() and not name.lower().endswith(BLOCKED):
+                        found.append(Path(root) / name)
+                if time.time() - started > 10:
+                    break
+    if not found:
+        return "I could not find a file with " + word + " in its name."
+    newest = max(found, key=lambda p: p.stat().st_mtime)
+    os.startfile(newest)
+    return "Opening " + newest.name + "."
+def write_word_document(title, content):
+    from docx import Document
+
+    NOTES.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9 _-]", "", title).strip()[:40] or "document"
+    path = NOTES / f"{safe} {datetime.now():%Y%m%d-%H%M%S}.docx"
+
+    document = Document()
+    document.add_heading(title, level=1)
+    for line in content.split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("# "):
+            document.add_heading(line[2:], level=2)
+        elif line.startswith(("- ", "* ")):
+            document.add_paragraph(line[2:], style="List Bullet")
+        else:
+            document.add_paragraph(line.replace("**", ""))
+    document.save(path)
+
+    os.startfile(path)
+    return "Saved and opened: " + path.name + "\nFolder: Documents\\MAXI Notes"
+def ask_ai(prompt):
+    for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"):
+        try:
+            response = client.models.generate_content(model=model, contents=prompt)
+            if response.text:
+                return response.text
+        except Exception as error:
+            print("AI error from", model, ":", error)
+    return None
+
+
+def word_command(message):
+    command = message.strip(" .!?")
+    if re.match(r"open ", command, re.IGNORECASE):
+        return None
+    if not re.search(r"\bword (document|file|doc)\b|\.docx|\bin word\b|\bas a word\b", command, re.IGNORECASE):
+        return None
+    text = ask_ai("Write this for the user. Use lines starting with '# ' for headings and '- ' for bullet points. Use no other markdown. Request: " + command)
+    if not text:
+        return "The AI is busy. Try again in a few minutes."
+    title = re.sub(r"\b(write|make|create|draft|as|in|a|an|word|document|file|doc|docx|for|my)\b", "", command, flags=re.IGNORECASE)
+    title = " ".join(title.split()).title()[:60] or "Document"
+    return write_word_document(title, text)
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -285,10 +378,9 @@ TOOLS = types.Tool(function_declarations=[
     declare("open_app", "Open an app or website. Use it whenever an app would help with what the user wants to do, for example calculator for calculations or notepad for writing notes", name="string"),
     declare("web_search", "Search. site must be google or youtube", site="string", query="string"),
     declare("set_reminder", "Set a reminder after some minutes", minutes="integer", task="string"),
-    declare("find_files", "ONLY list file names when the user asks to find or locate files. Never use this to read, open or summarize a file", word="string"),    declare("open_file", "Open a document, picture or video by a word in its file name", word="string"),
-    declare("pc_control", "Control the PC. action must be volume up, volume down, mute or screenshot", action="string"),
-    declare("write_document", "Use ONLY when the user clearly asks to save, store, or put the text in a file, notepad or document, for example: write a letter and save it. Never use it for questions, explanations or answers. Put the complete text in content", title="string", content="string"),
-    declare("read_file", "Read a text, Word or PDF file by a word in its file name, then answer the user's question about it, such as summarize it", word="string"),
+    declare("open_file", "Open an EXISTING document, picture or video by a word in its file name. Use it when the user says open, show or play a file", word="string"),    declare("pc_control", "Control the PC. action must be volume up, volume down, mute or screenshot", action="string"),
+    declare("write_document", "Create a NEW plain text (.txt) file. Use ONLY when the user says write, draft, make or create text AND says to save it or put it in notepad or a file, and did NOT ask for Word. Never use it for Word documents. Never use it when the user says open, show or read an existing file", title="string", content="string"),    declare("write_word_document", "Create a NEW Word (.docx) document. Use ONLY when the user asks for a Word document or Word file. Put a short title in title and the full text in content. Use lines starting with '# ' for headings and '- ' for bullet points", title="string", content="string"),
+    declare("look_at_screen", "Look at the user's screen and answer a question about it, such as explaining an error message or reading text shown on screen", question="string"),
 ])
 
 
@@ -306,6 +398,10 @@ def run_tool(name, args):
         return open_file(args["word"])
     if name == "pc_control":
         return pc_control(args["action"])
+    if name == "look_at_screen":
+        return look_at_screen(args["question"])
+    if name == "write_word_document":
+        return write_word_document(args["title"], args["content"])
     if name == "write_document":
         return write_document(args["title"], args["content"])
     return None
@@ -315,9 +411,20 @@ def read_command(message):
     if not match:
         return None
     return answer_about_file(match.group(1), command)
+def open_file_command(message):
+    command = message.strip(" .!?")
+    match = re.fullmatch(r"open (?:my |the |a )?(.+)", command, re.IGNORECASE)
+    if not match:
+        return None
+    words = match.group(1)
+    kinds = ("file", "document", "doc", "letter", "note", "notes", "pdf", "picture", "photo", "video", "image")
+    if words.split()[-1].lower() not in kinds:
+        return None
+    name = re.sub(r"\s+(file|document|doc)$", "", words, flags=re.IGNORECASE)
+    return open_file(name)
 @app.post("/chat")
 def chat(data: Message):
-    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message)
+    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message)
     if result:
         return {"reply": result}
 
@@ -331,7 +438,7 @@ def chat(data: Message):
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction="You are MAXI, a helpful assistant. Answer questions directly in the chat, even long ones like explain, define, or answer for 5 marks. When the user wants an action on the computer, call one tool for each thing they ask. Call write_document only when the user clearly says to save it, or to put it in a file, notepad or document. If the user asks about the content of one of their files, call read_file. Never claim you did something without calling a tool. Facts the user saved:\n" + get_facts(),
+                    system_instruction="You are MAXI, a helpful assistant. Answer questions directly in the chat, even long ones like explain, define, or answer for 5 marks. When the user wants an action on the computer, call one tool for each thing they ask.If the user asks for a Word document or Word file, call write_word_document. Call write_document only when the user clearly says to save it, or to put it in a file, notepad or document. If the user asks about the content of one of their files, call read_file. Never claim you did something without calling a tool. Facts the user saved:\n" + get_facts(),
                     thinking_config=types.ThinkingConfig(thinking_level="low"),
                     tools=[TOOLS],
                 ),
