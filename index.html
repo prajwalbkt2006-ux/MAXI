@@ -326,6 +326,185 @@ setInterval(()=>{
 },300);
 wakeBtn.onclick=()=>{if(!Recognition){notify('Voice input is not supported in this browser');return}setWake(!wakeOn)};
 setWake(!!Recognition);
+const pageStyle=document.createElement('style');
+pageStyle.textContent='#pageExtra{margin:18px 0;max-width:720px}#pageExtra h3{margin:20px 0 8px;font-size:15px}.px-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid rgba(127,158,226,.15)}.px-row span{overflow-wrap:anywhere}.px-row input{flex:1;min-width:0;background:#080f2a;border:1px solid #283d7b;border-radius:10px;padding:9px 12px;color:white}.px-note{color:#91a2c5}.px-you{color:#49d8ff}';
+document.head.append(pageStyle);
+const pageExtra=document.createElement('div');
+pageExtra.id='pageExtra';
+$('#workspaceText').after(pageExtra);
+function mk(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+async function getJson(url){const res=await fetch(url);if(!res.ok)throw new Error(res.status);return res.json()}
+async function renderMemory(box){
+  box.textContent='Loading…';
+  try{
+    const facts=(await getJson('/api/facts')).facts;
+    const chat=(await getJson('/api/history')).messages;
+    box.textContent='';
+    box.append(mk('h3','Saved facts'));
+    if(!facts.length)box.append(mk('p','Nothing saved yet. Say: remember that …','px-note'));
+    facts.forEach(f=>{
+      const row=mk('div','','px-row');
+      row.append(mk('span',f.text));
+      const del=mk('button','Delete','btn');
+      del.onclick=async()=>{await fetch('/api/facts/'+f.id,{method:'DELETE'});renderMemory(box)};
+      row.append(del);box.append(row);
+    });
+    box.append(mk('h3','Recent chat'));
+    if(!chat.length)box.append(mk('p','No chat saved yet.','px-note'));
+    chat.forEach(m=>{
+      const row=mk('div','','px-row');
+      row.append(mk('span',(m.role==='user'?'You: ':'MAXI: ')+m.text,m.role==='user'?'px-you':''));
+      box.append(row);
+    });
+  }catch(err){box.textContent='Could not load. Check that the server is running.'}
+}
+async function renderPlanner(box){
+  box.textContent='Loading…';
+  try{
+    const list=(await getJson('/api/reminders')).reminders;
+    box.textContent='';
+    box.append(mk('h3','Add a reminder'));
+    const form=mk('div','','px-row');
+    const task=document.createElement('input');task.placeholder='Task, for example drink water';
+    const mins=document.createElement('input');mins.type='number';mins.value=10;mins.min=1;mins.style.flex='0 0 80px';
+    const add=mk('button','Add','btn primary');
+    add.onclick=async()=>{
+      const text=task.value.trim(),n=parseInt(mins.value,10);
+      if(!text||!(n>0)){notify('Type a task and minutes');return}
+      await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'remind me in '+n+' minutes to '+text})});
+      renderPlanner(box);
+    };
+    form.append(task,mins,mk('span','minutes'),add);box.append(form);
+    box.append(mk('h3','Upcoming reminders'));
+    if(!list.length)box.append(mk('p','No reminders waiting.','px-note'));
+    list.forEach(r=>{
+      const row=mk('div','','px-row');
+      row.append(mk('span',r.text+'  —  '+new Date(r.due*1000).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})));
+      const del=mk('button','Delete','btn');
+      del.onclick=async()=>{await fetch('/api/reminders/'+r.id,{method:'DELETE'});renderPlanner(box)};
+      row.append(del);box.append(row);
+    });
+  }catch(err){box.textContent='Could not load. Check that the server is running.'}
+}
+const baseShowPage=showPage;
+showPage=function(page){
+  baseShowPage(page);
+  pageExtra.textContent='';
+  if(page==='Memory & History')renderMemory(pageExtra);
+  else if(page==='Daily Planner')renderPlanner(pageExtra);
+};
+const featurePages={
+  'Voice Assistant':'Voice Control',
+  'Computer Control':'Computer Control',
+  'File Management':'File Manager',
+  'Browser & Web':'Browser & Web',
+  'Coding Assistant':'Coding Assistant',
+  'Memory System':'Memory & History',
+  'Daily Planner':'Daily Planner',
+  'Smart Tools':'Smart Tools',
+  'Advanced Features':'Plugins'
+};
+document.querySelectorAll('[data-feature]').forEach(card=>{
+  const name=card.dataset.feature;
+  if(name==='AI Knowledge'){
+    card.onclick=()=>{showPage('Home');$('#command').focus();$('#chatForm').scrollIntoView()};
+  }else if(featurePages[name]){
+    card.onclick=()=>showPage(featurePages[name]);
+  }
+});
+const pageStyle2=document.createElement('style');
+pageStyle2.textContent='.px-grid{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}';
+document.head.append(pageStyle2);
+
+let speakOn=true;
+try{speakOn=localStorage.getItem('maxiSpeak')!=='off'}catch(e){}
+const baseSpeak=speak;
+speak=function(text){if(speakOn)baseSpeak(text)};
+
+async function sendCommand(text){
+  notify('Working on it…');
+  try{
+    const res=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text})});
+    const data=await res.json();
+    notify(String(data.reply).split('\n')[0]);
+  }catch(err){notify('Could not reach MAXI. Check that the server is running.')}
+}
+function buttonGrid(box,items){
+  const grid=mk('div','','px-grid');
+  items.forEach(([label,command])=>{const b=mk('button',label,'btn');b.onclick=()=>sendCommand(command);grid.append(b)});
+  box.append(grid);
+}
+async function renderFiles(box){
+  box.textContent='Loading…';
+  try{
+    const files=(await getJson('/api/notes')).files;
+    box.textContent='';
+    box.append(mk('h3','MAXI Notes folder'));
+    const folder=mk('button','Open folder','btn');
+    folder.onclick=()=>fetch('/api/notes/folder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:''})});
+    box.append(folder);
+    if(!files.length)box.append(mk('p','No files yet. Say: write a leave letter and save it','px-note'));
+    files.forEach(f=>{
+      const row=mk('div','','px-row');
+      row.append(mk('span',f.name+'  ('+Math.max(1,Math.round(f.size/1024))+' KB)'));
+      const open=mk('button','Open','btn');
+      open.onclick=()=>fetch('/api/notes/open',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name})});
+      row.append(open);box.append(row);
+    });
+  }catch(err){box.textContent='Could not load. Check that the server is running.'}
+}
+function renderControl(box){
+  box.textContent='';
+  box.append(mk('h3','Open an app'));
+  buttonGrid(box,[['Notepad','open notepad'],['Calculator','open calculator'],['Chrome','open chrome'],['File Explorer','open file explorer'],['Paint','open paint'],['VS Code','open vs code']]);
+  const row=mk('div','','px-row');
+  const input=document.createElement('input');input.placeholder='Any app name, for example vlc';
+  const go=mk('button','Open','btn primary');
+  const run=()=>{const v=input.value.trim();if(v){sendCommand('open '+v);input.value=''}};
+  go.onclick=run;input.onkeydown=e=>{if(e.key==='Enter')run()};
+  row.append(input,go);box.append(row);
+  box.append(mk('h3','PC controls'));
+  buttonGrid(box,[['Volume up','volume up'],['Volume down','volume down'],['Mute','mute'],['Screenshot','take a screenshot']]);
+}
+function voiceBox(box){
+  const wake=mk('button','Hey MAXI: '+(wakeOn?'ON':'OFF'),'btn');
+  wake.onclick=()=>{if(!Recognition){notify('Voice input is not supported in this browser');return}setWake(!wakeOn);wake.textContent='Hey MAXI: '+(wakeOn?'ON':'OFF')};
+  const talk=mk('button','Spoken replies: '+(speakOn?'ON':'OFF'),'btn');
+  talk.onclick=()=>{speakOn=!speakOn;try{localStorage.setItem('maxiSpeak',speakOn?'on':'off')}catch(e){}if(!speakOn)speechSynthesis.cancel();talk.textContent='Spoken replies: '+(speakOn?'ON':'OFF')};
+  const test=mk('button','Test voice','btn');test.onclick=()=>speak('Yes boss. I can hear you and speak.');
+  const stop=mk('button','Stop speaking','btn');stop.onclick=()=>speechSynthesis.cancel();
+  const grid=mk('div','','px-grid');grid.append(wake,talk,test,stop);box.append(grid);
+}
+function renderVoice(box){
+  box.textContent='';
+  box.append(mk('h3','Voice'));
+  voiceBox(box);
+  box.append(mk('p','Say Hello, Hi or Maxi to wake MAXI. Say stop to end a conversation. With spoken replies OFF, MAXI will not keep listening after a reply.','px-note'));
+}
+function renderSettings(box){
+  box.textContent='';
+  box.append(mk('h3','Voice'));
+  voiceBox(box);
+  box.append(mk('h3','Chat history'));
+  const clear=mk('button','Clear chat history','btn');
+  clear.onclick=async()=>{
+    if(!confirm('Clear the recent chat history? Saved facts stay.'))return;
+    await fetch('/api/history',{method:'DELETE'});
+    notify('Chat history cleared');
+  };
+  box.append(clear);
+  box.append(mk('h3','About'));
+  box.append(mk('p','MAXI runs only on this computer (127.0.0.1:8000).','px-note'));
+  box.append(mk('p','Saved files go to Documents → MAXI Notes.','px-note'));
+}
+const prevShowPage=showPage;
+showPage=function(page){
+  prevShowPage(page);
+  if(page==='File Manager')renderFiles(pageExtra);
+  else if(page==='Computer Control')renderControl(pageExtra);
+  else if(page==='Voice Control')renderVoice(pageExtra);
+  else if(page==='Settings')renderSettings(pageExtra);
+};
 </script>
 </body>
 </html>

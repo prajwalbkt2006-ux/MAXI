@@ -8,7 +8,7 @@ import psutil
 import re
 import time
 import webbrowser
-from urllib.parse import quote_plus
+from urllib.parse import quote, quote_plus
 from contextlib import closing
 from pathlib import Path
 
@@ -362,6 +362,99 @@ def word_command(message):
     title = re.sub(r"\b(write|make|create|draft|as|in|a|an|word|document|file|doc|docx|for|my)\b", "", command, flags=re.IGNORECASE)
     title = " ".join(title.split()).title()[:60] or "Document"
     return write_word_document(title, text)
+def draft_email(to, subject, body):
+    link = (
+        "https://mail.google.com/mail/?view=cm&fs=1"
+        + "&to=" + quote(to)
+        + "&su=" + quote(subject)
+        + "&body=" + quote(body[:1500])
+    )
+    webbrowser.open(link)
+    return "I opened a Gmail draft. Please read it and press Send yourself.\n\nSubject: " + subject + "\n\n" + body[:1500]
+
+
+def email_command(message):
+    command = message.strip(" .!?")
+    if not re.search(r"\b(mail|email|e-mail)\b", command, re.IGNORECASE):
+        return None
+    if not re.match(r"(draft|write|compose|create|make|send|prepare)\b", command, re.IGNORECASE):
+        return None
+    text = ask_ai(
+        "Write a short email for this request. The first line must be: Subject: <subject>. "
+        "Then a blank line, then the email body. Use plain text with no markdown, under 150 words. "
+        "Put names you do not know in [square brackets]. Request: " + command
+    )
+    if not text:
+        return "The AI is busy. Try again in a few minutes."
+    lines = text.strip().split("\n")
+    subject = "Email"
+    if lines[0].lower().startswith("subject:"):
+        subject = lines[0][8:].strip()
+        lines = lines[1:]
+    body = "\n".join(lines).strip()
+    found = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", command)
+    return draft_email(found.group(0) if found else "", subject, body)
+PICTURE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".pdf": "application/pdf",
+}
+
+
+def find_pictures(word):
+    word = word.lower().strip()
+    home = Path.home()
+    started = time.time()
+    found = []
+    for base in (home, home / "OneDrive"):
+        for folder in ("Desktop", "Documents", "Downloads", "Pictures"):
+            for root, folders, files in os.walk(base / folder):
+                folders[:] = [f for f in folders if not f.startswith(".") and f != "__pycache__"]
+                for name in files:
+                    if name.startswith("."):
+                        continue
+                    if Path(name).suffix.lower() in PICTURE_TYPES and word in name.lower():
+                        found.append(Path(root) / name)
+                if time.time() - started > 10:
+                    break
+    return found
+
+
+def read_picture(word, question):
+    found = find_pictures(word)
+    if not found:
+        return "I could not find a photo, screenshot or PDF" + (" with " + word + " in its name." if word else ".")
+    path = max(found, key=lambda p: p.stat().st_mtime)
+    if path.stat().st_size > 10 * 1024 * 1024:
+        return path.name + " is too large. The limit is 10 MB."
+    part = types.Part.from_bytes(data=path.read_bytes(), mime_type=PICTURE_TYPES[path.suffix.lower()])
+    prompt = "The user asked: " + question + "\nIf they ask what it says, read out the text in it. Answer briefly and simply."
+    for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"):
+        try:
+            response = client.models.generate_content(model=model, contents=[part, prompt])
+            if response.text:
+                return path.name + ":\n" + response.text
+        except Exception as error:
+            print("AI error from", model, ":", error)
+    return "The AI is busy. Try again in a few minutes."
+
+
+def picture_command(message):
+    command = message.strip(" .!?")
+    match = re.fullmatch(
+        r"(?:read|scan|summari[sz]e|explain|what does|what is in|what is written in|tell me about)\s+"
+        r"(?:my |the |this |that )?(?:(?:latest|last|newest|recent)\s+)?(.*?)\s*"
+        r"(photo|picture|image|screenshot|scan|scanned pdf)(?:\s+say)?",
+        command, re.IGNORECASE,
+    )
+    if not match:
+        return None
+    word = match.group(1).strip()
+    if match.group(2).lower() == "screenshot" and not word:
+        word = "shot"
+    return read_picture(word, command)
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -379,7 +472,10 @@ TOOLS = types.Tool(function_declarations=[
     declare("web_search", "Search. site must be google or youtube", site="string", query="string"),
     declare("set_reminder", "Set a reminder after some minutes", minutes="integer", task="string"),
     declare("open_file", "Open an EXISTING document, picture or video by a word in its file name. Use it when the user says open, show or play a file", word="string"),    declare("pc_control", "Control the PC. action must be volume up, volume down, mute or screenshot", action="string"),
-    declare("write_document", "Create a NEW plain text (.txt) file. Use ONLY when the user says write, draft, make or create text AND says to save it or put it in notepad or a file, and did NOT ask for Word. Never use it for Word documents. Never use it when the user says open, show or read an existing file", title="string", content="string"),    declare("write_word_document", "Create a NEW Word (.docx) document. Use ONLY when the user asks for a Word document or Word file. Put a short title in title and the full text in content. Use lines starting with '# ' for headings and '- ' for bullet points", title="string", content="string"),
+    declare("write_document", "Create a NEW plain text (.txt) file. Use ONLY when the user says write, draft, make or create text AND says to save it or put it in notepad or a file, and did NOT ask for Word. Never use it for Word documents. Never use it when the user says open, show or read an existing file", title="string", content="string"),    
+    declare("write_word_document", "Create a NEW Word (.docx) document. Use ONLY when the user asks for a Word document or Word file. Put a short title in title and the full text in content. Use lines starting with '# ' for headings and '- ' for bullet points", title="string", content="string"),
+    declare("draft_email", "Open a Gmail draft for the user to review and send. This never sends the email. Use for any request to write, draft or send an email. Use an empty string for to if no address was given", to="string", subject="string", body="string"),    
+    declare("read_picture", "Read a photo, screenshot, image or scanned PDF by a word in its file name, and answer the user's question about it, such as reading the text in it. Use an empty string for word to use the newest picture", word="string"),  
     declare("look_at_screen", "Look at the user's screen and answer a question about it, such as explaining an error message or reading text shown on screen", question="string"),
 ])
 
@@ -400,6 +496,8 @@ def run_tool(name, args):
         return pc_control(args["action"])
     if name == "look_at_screen":
         return look_at_screen(args["question"])
+    if name == "draft_email":
+        return draft_email(args["to"], args["subject"], args["body"])
     if name == "write_word_document":
         return write_word_document(args["title"], args["content"])
     if name == "write_document":
@@ -424,7 +522,7 @@ def open_file_command(message):
     return open_file(name)
 @app.post("/chat")
 def chat(data: Message):
-    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message)
+    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message)
     if result:
         return {"reply": result}
 
@@ -457,9 +555,10 @@ def chat(data: Message):
             print("Tool:", call.name, call.args)
             if call.name == "read_file":
                 replies.append(answer_about_file(call.args["word"], data.message))
+            elif call.name == "read_picture":
+                replies.append(read_picture(call.args["word"], data.message))
             else:
                 replies.append(run_tool(call.name, call.args) or "I could not do that.")
-        return {"reply": "\n".join(replies)}
 
     reply = response.text or "Sorry, I did not understand."
     save_chat(data.message, reply)
@@ -474,3 +573,70 @@ def stats():
         "Storage": psutil.disk_usage("C:\\").percent,
         "Battery": battery.percent if battery else None,
     }
+
+@app.get("/api/facts")
+def api_facts():
+    with closing(sqlite3.connect(DB)) as db:
+        rows = db.execute("SELECT id, text FROM facts ORDER BY id").fetchall()
+    return {"facts": [{"id": i, "text": t} for i, t in rows]}
+
+
+@app.delete("/api/facts/{fact_id}")
+def api_delete_fact(fact_id: int):
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("DELETE FROM facts WHERE id = ?", (fact_id,))
+    return {"ok": True}
+
+
+@app.get("/api/history")
+def api_history():
+    with closing(sqlite3.connect(DB)) as db:
+        rows = db.execute("SELECT role, text FROM messages ORDER BY id DESC LIMIT 30").fetchall()
+    return {"messages": [{"role": r, "text": t} for r, t in reversed(rows)]}
+
+
+@app.get("/api/reminders")
+def api_reminders():
+    with closing(sqlite3.connect(DB)) as db:
+        rows = db.execute("SELECT id, text, due FROM reminders ORDER BY due").fetchall()
+    return {"reminders": [{"id": i, "text": t, "due": d} for i, t, d in rows]}
+
+
+@app.delete("/api/reminders/{reminder_id}")
+def api_delete_reminder(reminder_id: int):
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
+    return {"ok": True}
+
+class NoteName(BaseModel):
+    name: str
+
+
+@app.get("/api/notes")
+def api_notes():
+    NOTES.mkdir(parents=True, exist_ok=True)
+    files = sorted((p for p in NOTES.iterdir() if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
+    return {"files": [{"name": p.name, "size": p.stat().st_size} for p in files[:50]]}
+
+
+@app.post("/api/notes/open")
+def api_open_note(data: NoteName):
+    path = (NOTES / data.name).resolve()
+    if path.parent != NOTES.resolve() or not path.is_file() or path.suffix.lower() in BLOCKED:
+        return {"ok": False}
+    os.startfile(path)
+    return {"ok": True}
+
+
+@app.post("/api/notes/folder")
+def api_open_notes_folder(data: NoteName):
+    NOTES.mkdir(parents=True, exist_ok=True)
+    os.startfile(NOTES)
+    return {"ok": True}
+
+
+@app.delete("/api/history")
+def api_clear_history():
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("DELETE FROM messages")
+    return {"ok": True}
