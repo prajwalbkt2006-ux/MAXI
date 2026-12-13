@@ -628,6 +628,28 @@ showPage=function(page){
   else if(page==='Smart Tools')renderTools(pageExtra);
   else if(page==='Plugins')renderSkills(pageExtra);
 };
+function addSummarizer(box){
+  box.append(mk('h3','Summarize a web page'));
+  const row=mk('div','','px-row');
+  const input=document.createElement('input');input.placeholder='Page address, for example en.wikipedia.org/wiki/Machine_learning';
+  const go=mk('button','Summarize','btn primary');
+  const out=mk('pre','','px-out');
+  const run=async()=>{
+    const v=input.value.trim();if(!v)return;
+    out.textContent='Reading the page…';
+    try{
+      const res=await fetch('/api/summarize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:v})});
+      out.textContent=(await res.json()).reply;
+    }catch(err){out.textContent='Could not reach MAXI. Check that the server is running.'}
+  };
+  go.onclick=run;input.onkeydown=e=>{if(e.key==='Enter')run()};
+  row.append(input,go);box.append(row,out);
+}
+const lastShowPage2=showPage;
+showPage=function(page){
+  lastShowPage2(page);
+  if(page==='Browser & Web')addSummarizer(pageExtra);
+};
 </script>
 </body>
 </html>
