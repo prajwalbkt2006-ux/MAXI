@@ -505,6 +505,128 @@ showPage=function(page){
   else if(page==='Voice Control')renderVoice(pageExtra);
   else if(page==='Settings')renderSettings(pageExtra);
 };
+const pageStyle3=document.createElement('style');
+pageStyle3.textContent='.px-out{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b1226;padding:14px;border-radius:10px;margin-top:12px;max-height:420px;overflow:auto;font:13px Consolas,monospace}.px-area{width:100%;background:#080f2a;border:1px solid #283d7b;border-radius:10px;padding:12px;color:white;font:13px Consolas,monospace;margin-bottom:10px}';
+document.head.append(pageStyle3);
+
+function safeCalc(text){
+  const clean=text.replace(/×/g,'*').replace(/÷/g,'/').replace(/\^/g,'**');
+  if(!/^[0-9+\-*/().%\s]+$/.test(clean))return 'Use numbers and + - * / ( ) only';
+  try{const value=Function('"use strict";return ('+clean+')')();return Number.isFinite(value)?String(value):'Cannot calculate'}
+  catch(err){return 'Cannot calculate'}
+}
+function renderWeb(box){
+  box.textContent='';
+  box.append(mk('h3','Search'));
+  const row=mk('div','','px-row');
+  const input=document.createElement('input');input.placeholder='What do you want to search?';
+  const google=mk('button','Google','btn primary');
+  const youtube=mk('button','YouTube','btn');
+  google.onclick=()=>{const v=input.value.trim();if(v)sendCommand('search google for '+v)};
+  youtube.onclick=()=>{const v=input.value.trim();if(v)sendCommand('search youtube for '+v)};
+  input.onkeydown=e=>{if(e.key==='Enter')google.click()};
+  row.append(input,google,youtube);box.append(row);
+  box.append(mk('h3','Open a website'));
+  const row2=mk('div','','px-row');
+  const url=document.createElement('input');url.placeholder='Website address, for example wikipedia.org';
+  const open=mk('button','Open','btn primary');
+  const go=()=>{let v=url.value.trim();if(!v)return;if(!/^https?:\/\//i.test(v))v='https://'+v;window.open(v,'_blank','noopener')};
+  open.onclick=go;url.onkeydown=e=>{if(e.key==='Enter')go()};
+  row2.append(url,open);box.append(row2);
+  box.append(mk('h3','Quick links'));
+  const grid=mk('div','','px-grid');
+  [['YouTube','https://www.youtube.com'],['Google','https://www.google.com'],['Gmail','https://mail.google.com'],['WhatsApp Web','https://web.whatsapp.com'],['GitHub','https://github.com']].forEach(([label,link])=>{
+    const b=mk('button',label,'btn');b.onclick=()=>window.open(link,'_blank','noopener');grid.append(b);
+  });
+  box.append(grid);
+}
+function renderCode(box){
+  box.textContent='';
+  box.append(mk('h3','Ask a coding question or paste code'));
+  const area=document.createElement('textarea');
+  area.rows=8;area.className='px-area';
+  area.placeholder='Example: Explain this error… or paste your code here';
+  const ask=mk('button','Ask MAXI','btn primary');
+  const copy=mk('button','Copy answer','btn');
+  const out=mk('pre','','px-out');
+  ask.onclick=async()=>{
+    const v=area.value.trim();if(!v)return;
+    out.textContent='Thinking…';
+    try{
+      const res=await fetch('/api/code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:v})});
+      const data=await res.json();out.textContent=data.reply;
+    }catch(err){out.textContent='Could not reach MAXI. Check that the server is running.'}
+  };
+  copy.onclick=()=>navigator.clipboard.writeText(out.textContent).then(()=>notify('Copied'));
+  const grid=mk('div','','px-grid');grid.append(ask,copy);
+  box.append(area,grid,out,mk('p','Your text is sent to Google’s AI. Do not paste passwords or API keys.','px-note'));
+}
+let timerId=null;
+function renderTools(box){
+  box.textContent='';
+  box.append(mk('h3','Calculator'));
+  const row=mk('div','','px-row');
+  const expr=document.createElement('input');expr.placeholder='Example: (25 + 5) * 3';
+  const calc=mk('button','Calculate','btn primary');
+  const result=mk('span','','px-you');
+  const run=()=>{result.textContent=expr.value.trim()?'= '+safeCalc(expr.value):''};
+  calc.onclick=run;expr.onkeydown=e=>{if(e.key==='Enter')run()};
+  row.append(expr,calc,result);box.append(row);
+  box.append(mk('h3','Timer'));
+  const timer=mk('div','','px-row');
+  const mins=document.createElement('input');mins.type='number';mins.value=5;mins.min=1;mins.style.flex='0 0 80px';
+  const start=mk('button','Start','btn primary');
+  const cancel=mk('button','Cancel','btn');
+  const left=mk('span','','px-note');
+  start.onclick=()=>{
+    clearInterval(timerId);
+    const end=Date.now()+Math.max(1,parseFloat(mins.value)||1)*60000;
+    timerId=setInterval(()=>{
+      const s=Math.ceil((end-Date.now())/1000);
+      if(s<=0){clearInterval(timerId);left.textContent='Time is up!';openModal('Timer','Time is up!');speak('Time is up')}
+      else left.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')+' left';
+    },500);
+  };
+  cancel.onclick=()=>{clearInterval(timerId);left.textContent='Cancelled'};
+  timer.append(mins,mk('span','minutes'),start,cancel,left);box.append(timer);
+  box.append(mk('h3','Quick note'));
+  const note=document.createElement('textarea');note.rows=5;note.className='px-area';note.placeholder='Type a note. It is kept in this browser.';
+  try{note.value=localStorage.getItem('maxiQuickNote')||''}catch(err){}
+  note.oninput=()=>{try{localStorage.setItem('maxiQuickNote',note.value)}catch(err){}};
+  box.append(note);
+}
+function renderSkills(box){
+  box.textContent='';
+  const skills=[
+    ['Chat and questions','Ask anything. Say: answer what is machine learning for 5 marks'],
+    ['Open apps and files','open vlc · open notepad and calculator · open leave letter'],
+    ['Search the web','search google for gold rate in India · search youtube for old hindi songs'],
+    ['Reminders','remind me in 10 minutes to drink water'],
+    ['Find and read files','find my resume · summarize my notes file'],
+    ['Photos and scans','read my latest screenshot · what does my photo say'],
+    ['Write documents','write a leave letter and save it · make a study plan as a Word document'],
+    ['Email drafts','write an email to my teacher asking for a day off'],
+    ['Screen','explain the error on my screen'],
+    ['PC controls','volume down · mute · take a screenshot'],
+    ['Memory','remember that my exam is on Friday · what do you remember · forget that']
+  ];
+  box.append(mk('h3','What MAXI can do'));
+  skills.forEach(([title,example])=>{
+    const row=mk('div','','px-row');
+    const text=mk('span');
+    text.append(mk('b',title),document.createElement('br'),mk('span',example,'px-note'));
+    row.append(text);box.append(row);
+  });
+  box.append(mk('p','Email and calendar plugins are not built yet.','px-note'));
+}
+const lastShowPage=showPage;
+showPage=function(page){
+  lastShowPage(page);
+  if(page==='Browser & Web')renderWeb(pageExtra);
+  else if(page==='Coding Assistant')renderCode(pageExtra);
+  else if(page==='Smart Tools')renderTools(pageExtra);
+  else if(page==='Plugins')renderSkills(pageExtra);
+};
 </script>
 </body>
 </html>

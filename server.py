@@ -640,3 +640,15 @@ def api_clear_history():
     with closing(sqlite3.connect(DB)) as db, db:
         db.execute("DELETE FROM messages")
     return {"ok": True}
+
+class CodeRequest(BaseModel):
+    prompt: str
+
+
+@app.post("/api/code")
+def api_code(data: CodeRequest):
+    text = ask_ai(
+        "You are a patient coding tutor for a beginner. Explain simply, give short code examples, "
+        "and fix errors step by step. Request:\n" + data.prompt[:6000]
+    )
+    return {"reply": text or "The AI is busy. Try again in a few minutes."}
