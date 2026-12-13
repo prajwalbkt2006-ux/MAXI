@@ -54,7 +54,9 @@ def save_chat(question, answer):
 class Message(BaseModel):
     message: str
 
-
+@app.get("/favicon.ico")
+def favicon():
+    return FileResponse(FOLDER / "maxi.ico", media_type="image/x-icon")
 @app.get("/")
 def home():
     return FileResponse(FOLDER / "index.html")
