@@ -1,4 +1,6 @@
 import os
+import json
+import subprocess
 import ipaddress
 import socket
 import urllib.request
@@ -550,6 +552,150 @@ def page_command(message):
     if re.search(r"\.(pdf|docx?|txt|png|jpe?g|py|csv|md|xlsx?)$", target, re.IGNORECASE):
         return None
     return summarize_page(target, command)
+PENDING = {"action": None, "time": 0}
+PROTECTED = {
+    "explorer", "dwm", "winlogon", "csrss", "svchost", "lsass", "services", "searchhost",
+    "startmenuexperiencehost", "shellexperiencehost", "applicationframehost", "textinputhost",
+    "python", "pythonw", "uvicorn", "idle", "system",
+}
+CLOSE_NAMES = {
+    "calculator": "calculatorapp", "paint": "mspaint", "word": "winword", "powerpoint": "powerpnt",
+    "vs code": "code", "vscode": "code", "visual studio code": "code",
+    "google chrome": "chrome", "edge": "msedge", "microsoft edge": "msedge",
+}
+
+
+def windowed_processes():
+    script = (
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+        "Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | "
+        "Select-Object Id, ProcessName | ConvertTo-Json -Compress"
+    )
+    output = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", script],
+        capture_output=True, encoding="utf-8", timeout=20,
+    ).stdout
+    if not output.strip():
+        return []
+    data = json.loads(output)
+    return [data] if isinstance(data, dict) else data
+
+
+def is_maxi_window(pid):
+    try:
+        line = " ".join(psutil.Process(int(pid)).cmdline()).lower()
+    except Exception:
+        return False
+    return "browser-profile" in line or "127.0.0.1:8000" in line
+
+
+def find_close_targets(wanted):
+    wanted = CLOSE_NAMES.get(wanted, wanted)
+    found = []
+    for item in windowed_processes():
+        name = str(item["ProcessName"]).lower()
+        if name in PROTECTED or is_maxi_window(item["Id"]):
+            continue
+        if wanted in name or (len(name) >= 4 and name in wanted):
+            found.append(item)
+    return found
+
+
+def close_command(message):
+    command = message.strip(" .!?")
+    match = re.fullmatch(r"(?:close|quit)\s+(?:the |my )?(.+?)(?:\s+(?:app|window|application))?", command, re.IGNORECASE)
+    if not match:
+        return None
+    wanted = match.group(1).lower().strip()
+    if wanted in PROTECTED or wanted == "maxi":
+        return "I will not close " + wanted + ", because it is part of Windows or of MAXI itself."
+    targets = find_close_targets(wanted)
+    if not targets:
+        return "I could not find an open app called " + wanted + "."
+    names = sorted({str(t["ProcessName"]) for t in targets})
+    PENDING["action"] = [t["Id"] for t in targets]
+    PENDING["time"] = time.time()
+    return "Can I close " + ", ".join(names) + "?"
+def run_close(pids):
+    closed = 0
+    for pid in pids:
+        script = f"(Get-Process -Id {int(pid)} -ErrorAction SilentlyContinue).CloseMainWindow()"
+        output = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True, encoding="utf-8", timeout=15,
+        ).stdout
+        if "True" in output:
+            closed += 1
+    time.sleep(2)
+    still_open = [pid for pid in pids if psutil.pid_exists(int(pid))]
+    if not still_open:
+        return "Closed."
+    PENDING["action"] = still_open
+    PENDING["time"] = time.time()
+    PENDING["force"] = True
+    if closed:
+        return "It is still open. It may be waiting for a save question. Force close it? Unsaved work will be lost."
+    return "The app did not respond. Force close it? Unsaved work will be lost."
+
+
+def run_force(pids):
+    ended = 0
+    for pid in pids:
+        try:
+            psutil.Process(int(pid)).terminate()
+            ended += 1
+        except Exception as error:
+            print("Force close error:", error)
+    return "Force closed " + str(ended) + " process(es)." if ended else "I could not force close it."
+
+
+YES_WORDS = (
+    "yes", "yeah", "yep", "yup", "ha", "haan", "han", "ok", "okay", "sure", "of course", "ofcourse",
+    "off course", "please do", "go ahead", "do it", "close it", "confirm", "correct", "fine",
+)
+NO_WORDS = (
+    "no", "nope", "nah", "nahi", "wait", "cancel", "stop", "dont", "don't", "do not",
+    "leave it", "never mind", "not now", "hold on",
+)
+
+
+def answer_kind(text):
+    answer = re.sub(r"[^a-z' ]", " ", text.lower())
+    answer = " " + re.sub(r"\s+", " ", answer).strip() + " "
+    for word in NO_WORDS:
+        if " " + word + " " in answer:
+            return "no"
+    for word in YES_WORDS:
+        if answer.startswith(" " + word + " "):
+            return "yes"
+    return None
+
+
+def confirm_command(message):
+    pids = PENDING["action"]
+    force = PENDING.get("force", False)
+    if not pids:
+        return None
+    PENDING["action"] = None
+    PENDING["force"] = False
+    if time.time() - PENDING["time"] > 45:
+        return None
+    kind = answer_kind(message)
+    if kind == "yes":
+        return run_force(pids) if force else run_close(pids)
+    if kind == "no":
+        return "Okay, I will leave it open."
+    return None
+
+def list_apps_command(message):
+    command = message.strip(" .!?").lower()
+    if command not in ("what apps are open", "which apps are open", "list open apps", "show open apps", "what is open"):
+        return None
+    names = sorted({
+        str(i["ProcessName"]) for i in windowed_processes()
+        if str(i["ProcessName"]).lower() not in PROTECTED and not is_maxi_window(i["Id"])
+    })
+    return "Open apps:\n" + "\n".join(names) if names else "I could not see any open apps."
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -572,6 +718,7 @@ TOOLS = types.Tool(function_declarations=[
     declare("draft_email", "Open a Gmail draft for the user to review and send. This never sends the email. Use for any request to write, draft or send an email. Use an empty string for to if no address was given", to="string", subject="string", body="string"),    
     declare("read_picture", "Read a photo, screenshot, image or scanned PDF by a word in its file name, and answer the user's question about it, such as reading the text in it. Use an empty string for word to use the newest picture", word="string"),  
     declare("summarize_page", "Read a web page by its address and summarize it. Use when the user gives a website address and asks to summarize or read it", url="string"),    
+    declare("close_app", "Ask to close an open app. This only asks the user for confirmation and never closes anything by itself", name="string"),
     declare("look_at_screen", "Look at the user's screen and answer a question about it, such as explaining an error message or reading text shown on screen", question="string"),
 ])
 
@@ -598,6 +745,8 @@ def run_tool(name, args):
         return write_word_document(args["title"], args["content"])
     if name == "summarize_page":
         return summarize_page(args["url"], "Summarize this page.")
+    if name == "close_app":
+        return close_command("close " + args["name"])
     if name == "write_document":
         return write_document(args["title"], args["content"])
     return None
@@ -620,9 +769,9 @@ def open_file_command(message):
     return open_file(name)
 @app.post("/chat")
 def chat(data: Message):
-    result = open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message)
+    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message)
     if result:
-        return {"reply": result}
+        return {"reply": result, "ask": bool(PENDING["action"])}
 
     models = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash"]
     contents = get_history() + [make_content("user", data.message)]

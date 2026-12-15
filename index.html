@@ -270,6 +270,7 @@ $('#chatForm').onsubmit=async e=>{
     if(!res.ok)throw new Error(res.status);
     const data=await res.json();
     answer.textContent=data.reply;
+        if(data.ask)askYesNo(answer);
     speak(data.reply);
   }catch(err){answer.textContent='Could not reach MAXI. Check that the server is running.'}
   chatLog.scrollTop=chatLog.scrollHeight;
@@ -301,8 +302,8 @@ function heard(text){
   const byName=clean.match(new RegExp('^(?:(?:'+greet+')[ ,]+)?(?:'+names+')\\b[ ,.!?]*(.*)$','i'));
   let command='';
   if(byName){command=byName[1].trim()}
-  else if(GREETING_WAKES&&new RegExp('^(?:'+greet+')[ ,.!?]*$','i').test(clean)){command=''}
   else if(now<awakeUntil){command=clean}
+  else if(GREETING_WAKES&&/^(?:hey|hi|hay|hello|helo|hallo)[ ,.!?]*$/i.test(clean)){command=''}
   else return;
   if(!command){awakeUntil=now+8000;notify('Yes boss');speak('Yes boss');return}
   awakeUntil=0;
@@ -320,7 +321,7 @@ function startWake(){
 }
 setInterval(()=>{
   const speaking=speechSynthesis.speaking;
-  if(wasSpeaking&&!speaking&&wakeOn){awakeUntil=Date.now()+15000;ignoreUntil=Date.now()+1500;notify('I am listening…')}
+  if(wasSpeaking&&!speaking&&wakeOn){awakeUntil=Date.now()+(asking?30000:15000);ignoreUntil=Date.now()+1500;notify('I am listening…')}
   wasSpeaking=speaking;
   if(speaking){if(wakeRec)wakeRec.abort()}
   else if(wakeOn&&!wakeRec&&!recognizer)startWake();
@@ -650,6 +651,17 @@ showPage=function(page){
   lastShowPage2(page);
   if(page==='Browser & Web')addSummarizer(pageExtra);
 };
+let asking=false,askTimer=null;
+function askYesNo(bubble){
+  asking=true;clearTimeout(askTimer);askTimer=setTimeout(()=>{asking=false},40000);
+  const row=document.createElement('div');
+  row.style.cssText='display:flex;gap:8px;margin-top:8px';
+  const send=word=>{asking=false;row.remove();$('#command').value=word;$('#chatForm').requestSubmit()};
+  const yes=mk('button','Yes','btn primary');yes.onclick=()=>send('yes');
+  const no=mk('button','No','btn');no.onclick=()=>send('no');
+  row.append(yes,no);bubble.append(row);
+  chatLog.scrollTop=chatLog.scrollHeight;
+}
 </script>
 </body>
 </html>
