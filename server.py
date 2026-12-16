@@ -676,16 +676,21 @@ def confirm_command(message):
     force = PENDING.get("force", False)
     if not pids:
         return None
-    PENDING["action"] = None
-    PENDING["force"] = False
     if time.time() - PENDING["time"] > 45:
+        PENDING["action"] = None
+        PENDING["force"] = False
         return None
     kind = answer_kind(message)
+    if kind is None:
+        if len(message.split()) > 4:
+            PENDING["action"] = None
+            PENDING["force"] = False
+        return None
+    PENDING["action"] = None
+    PENDING["force"] = False
     if kind == "yes":
         return run_force(pids) if force else run_close(pids)
-    if kind == "no":
-        return "Okay, I will leave it open."
-    return None
+    return "Okay, I will leave it open."
 
 def list_apps_command(message):
     command = message.strip(" .!?").lower()
@@ -769,6 +774,7 @@ def open_file_command(message):
     return open_file(name)
 @app.post("/chat")
 def chat(data: Message):
+    print("Message:", data.message, flush=True)
     result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message)
     if result:
         return {"reply": result, "ask": bool(PENDING["action"])}

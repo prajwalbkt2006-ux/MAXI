@@ -279,6 +279,7 @@ $('#nav').addEventListener('click',e=>{if(e.target.closest('[data-page="Chat"]')
 document.addEventListener('keydown',e=>{if(e.key==='Escape')speechSynthesis.cancel()});
 let wakeOn=false,wakeRec=null,awakeUntil=0,ignoreUntil=0,lastText='',lastTime=0,wasSpeaking=false;
 const GREETING_WAKES=true;
+const ANSWER_WORD=/^(yes|yeah|yep|yup|ha|haan|han|ok|okay|sure|of course|ofcourse|off course|go ahead|do it|no|nope|nah|nahi|wait|cancel|stop|dont|don't|hold on)\b/i;
 const wakeBtn=document.createElement('button');
 wakeBtn.className='btn';
 $('.voice-right').prepend(wakeBtn);
@@ -296,24 +297,33 @@ function heard(text){
   lastText=said;lastTime=now;
   if(/^ye+s+ ?b/.test(said))return;
   notify('Heard: '+clean);
-  if(/^(stop|bye|thank you|thanks)( maxi)?$/.test(said)){awakeUntil=0;notify('Okay. Say Maxi or Hello to talk again.');return}
+  if(/^(stop|bye|thank you|thanks)( maxi)?$/.test(said)&&!window.maxiAsking){awakeUntil=0;notify('Okay. Say Maxi or Hello to talk again.');return}
   const names='maxi|maxie|maxy|maxxi|max|mexi|maxim';
   const greet='hey|hi|hay|ok|okay|hello|helo|hallo';
   const byName=clean.match(new RegExp('^(?:(?:'+greet+')[ ,]+)?(?:'+names+')\\b[ ,.!?]*(.*)$','i'));
   let command='';
   if(byName){command=byName[1].trim()}
+  else if(window.maxiAsking){
+    if(!ANSWER_WORD.test(clean))return;
+    command=clean;
+  }
   else if(now<awakeUntil){command=clean}
   else if(GREETING_WAKES&&/^(?:hey|hi|hay|hello|helo|hallo)[ ,.!?]*$/i.test(clean)){command=''}
   else return;
   if(!command){awakeUntil=now+8000;notify('Yes boss');speak('Yes boss');return}
   awakeUntil=0;
+  window.maxiAsking=false;
   $('#command').value=command;
   $('#chatForm').requestSubmit();
 }
 function startWake(){
   const rec=new Recognition();
-  rec.lang='en-IN';rec.continuous=true;
-  rec.onresult=e=>{const r=e.results[e.results.length-1];if(r.isFinal)heard(r[0].transcript)};
+  rec.lang='en-IN';rec.continuous=true;rec.interimResults=true;
+  rec.onresult=e=>{
+    const r=e.results[e.results.length-1];
+    const text=r[0].transcript;
+    if(r.isFinal||(window.maxiAsking&&ANSWER_WORD.test(text.trim())))heard(text);
+  };
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='audio-capture'){setWake(false);notify('Mic problem: '+e.error)}};
   rec.onend=()=>{wakeRec=null};
   wakeRec=rec;
@@ -321,11 +331,16 @@ function startWake(){
 }
 setInterval(()=>{
   const speaking=speechSynthesis.speaking;
-  if(wasSpeaking&&!speaking&&wakeOn){awakeUntil=Date.now()+(asking?30000:15000);ignoreUntil=Date.now()+1500;notify('I am listening…')}
+  if(wasSpeaking&&!speaking&&wakeOn){
+    const ask=!!window.maxiAsking;
+    awakeUntil=Date.now()+(ask?30000:15000);
+    ignoreUntil=Date.now()+(ask?250:1200);
+    notify(ask?'Say yes or no…':'I am listening…');
+  }
   wasSpeaking=speaking;
   if(speaking){if(wakeRec)wakeRec.abort()}
   else if(wakeOn&&!wakeRec&&!recognizer)startWake();
-},300);
+},200);
 wakeBtn.onclick=()=>{if(!Recognition){notify('Voice input is not supported in this browser');return}setWake(!wakeOn)};
 setWake(!!Recognition);
 const pageStyle=document.createElement('style');
