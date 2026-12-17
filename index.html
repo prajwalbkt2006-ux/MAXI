@@ -677,6 +677,57 @@ function askYesNo(bubble){
   row.append(yes,no);bubble.append(row);
   chatLog.scrollTop=chatLog.scrollHeight;
 }
+let attached=null,sendingFromForm=false;
+const fileInput=document.createElement('input');
+fileInput.type='file';fileInput.hidden=true;
+fileInput.accept='.txt,.md,.csv,.json,.py,.html,.docx,.pdf,.png,.jpg,.jpeg,.webp';
+document.body.append(fileInput);
+const attachBtn=document.createElement('button');
+attachBtn.type='button';attachBtn.textContent='📎';attachBtn.title='Attach a document';
+attachBtn.style.cssText='width:42px;border:1px solid rgba(112,150,230,.25);border-radius:11px;background:#172748;font-size:18px;cursor:pointer;color:inherit';
+$('#chatForm').prepend(attachBtn);
+const chip=document.createElement('div');
+chip.style.cssText='display:none;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:8px 12px;border:1px solid #466bb4;border-radius:12px;background:#112044;font-size:12px';
+$('#chatForm').before(chip);
+function renderChip(){
+  chip.textContent='';
+  if(!attached){chip.style.display='none';return}
+  chip.style.display='flex';
+  chip.append(mk('span','📎 '+attached.name+' — ask me about it. Click ✕ to remove it and use normal commands.'));
+  const remove=mk('button','✕','btn');
+  remove.onclick=()=>{attached=null;renderChip()};
+  chip.append(remove);
+}
+async function attachFile(file){
+  if(!file)return;
+  if(file.size>10*1024*1024){notify('That file is over 10 MB');return}
+  notify('Uploading '+file.name+'…');
+  try{
+    const res=await fetch('/api/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(file.name)},body:file});
+    const data=await res.json();
+    if(!data.ok){notify(data.error||'Could not attach the file');return}
+    attached={id:data.id,name:data.name};
+    renderChip();
+    addBubble('maxi','Attached '+data.name+'. Ask me about it, for example: summarize this.');
+    $('#command').focus();
+  }catch(err){notify('Could not upload. Check that the server is running.')}
+}
+attachBtn.onclick=()=>fileInput.click();
+fileInput.onchange=()=>{attachFile(fileInput.files[0]);fileInput.value=''};
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files.length)attachFile(e.dataTransfer.files[0])});
+$('#chatForm').addEventListener('submit',()=>{sendingFromForm=true;setTimeout(()=>{sendingFromForm=false},0)},true);
+const baseFetch2=window.fetch.bind(window);
+window.fetch=function(url,options){
+  try{
+    if(attached&&sendingFromForm&&String(url).includes('/chat')&&options&&options.body){
+      const body=JSON.parse(options.body);
+      body.file=attached.id;
+      options={...options,body:JSON.stringify(body)};
+    }
+  }catch(err){}
+  return baseFetch2(url,options);
+};
 </script>
 </body>
 </html>
