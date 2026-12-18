@@ -741,6 +741,18 @@ briefBtn.onclick=async()=>{
   }catch(err){bubble.textContent='Could not reach MAXI. Check that the server is running.'}
   chatLog.scrollTop=chatLog.scrollHeight;
 };
+function addBackupBox(box){
+  box.append(mk('h3','Backup'));
+  const button=mk('button','Back up MAXI now','btn primary');
+  button.onclick=()=>sendCommand('backup maxi');
+  box.append(button);
+  box.append(mk('p','Saves your memory, reminders, chat history and MAXI Notes in one zip file in Documents → MAXI Backups. Your API key is not included.','px-note'));
+}
+const lastShowPage3=showPage;
+showPage=function(page){
+  lastShowPage3(page);
+  if(page==='Settings')addBackupBox(pageExtra);
+};
 </script>
 </body>
 </html>

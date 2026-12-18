@@ -1,4 +1,6 @@
 import os
+import tempfile
+import zipfile
 import uuid
 import json
 import subprocess
@@ -940,6 +942,42 @@ def briefing_command(message):
     greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
     today = datetime.now().strftime("%A, %d %B %Y")
     return greeting + "! Today is " + today + ".\n" + weather_line() + "\n" + reminders_line()
+BACKUPS = NOTES.parent / "MAXI Backups"
+
+
+def make_backup():
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    out = BACKUPS / f"MAXI-backup-{datetime.now():%Y%m%d-%H%M%S}.zip"
+    with tempfile.TemporaryDirectory() as temp:
+        copy = Path(temp) / "maxi.db"
+        with closing(sqlite3.connect(DB)) as source, closing(sqlite3.connect(copy)) as target:
+            source.backup(target)
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.write(copy, "maxi.db")
+            for name in ("server.py", "index.html", "maxi_app.pyw", "start_maxi.bat", "maxi.ico", "make_icon.py", ".gitignore"):
+                if (FOLDER / name).exists():
+                    archive.write(FOLDER / name, name)
+            if NOTES.exists():
+                for path in NOTES.rglob("*"):
+                    if path.is_file():
+                        archive.write(path, "MAXI Notes/" + str(path.relative_to(NOTES)))
+    os.startfile(BACKUPS)
+    size = max(1, round(out.stat().st_size / 1024))
+    return "Backup saved: " + out.name + " (" + str(size) + " KB)\nFolder: Documents\\MAXI Backups"
+
+
+def backup_command(message):
+    command = message.strip(" .!?").lower()
+    if not re.fullmatch(
+        r"(?:please\s+)?(?:back ?up|make a backup|create a backup|save a backup)(?: of)?(?: maxi| my data| everything| my notes| my memory)?",
+        command,
+    ):
+        return None
+    try:
+        return make_backup()
+    except Exception as error:
+        print("Backup error:", error)
+        return "I could not make the backup. See maxi.log for details."
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -1018,7 +1056,7 @@ def chat(data: Message):
         edited = enhance_command(data.message, data.file) or edit_document_command(data.message, data.file)
         return {"reply": edited or answer_about_upload(data.file, data.message)}
     print("Message:", data.message, flush=True)
-    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message) or enhance_command(data.message) or briefing_command(data.message)
+    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message) or enhance_command(data.message) or briefing_command(data.message) or backup_command(data.message)
     if result:
         return {"reply": result, "ask": bool(PENDING["action"])}
 
