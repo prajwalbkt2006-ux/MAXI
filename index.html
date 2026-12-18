@@ -708,7 +708,7 @@ async function attachFile(file){
     if(!data.ok){notify(data.error||'Could not attach the file');return}
     attached={id:data.id,name:data.name};
     renderChip();
-    addBubble('maxi','Attached '+data.name+'. Ask me about it, for example: summarize this.');
+    addBubble('maxi','Attached '+data.name+'. Ask me about it, or tell me what to change, for example: make this more formal.');
     $('#command').focus();
   }catch(err){notify('Could not upload. Check that the server is running.')}
 }
