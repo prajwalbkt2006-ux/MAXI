@@ -656,15 +656,17 @@ def run_force(pids):
 YES_WORDS = (
     "yes", "yeah", "yep", "yup", "ha", "haan", "han", "ok", "okay", "sure", "of course", "ofcourse",
     "off course", "please do", "go ahead", "do it", "close it", "confirm", "correct", "fine",
+    "हाँ", "हां", "हाँ जी", "जी", "जी हाँ", "जी हां", "ठीक है", "बिल्कुल", "चलो", "कर दो", "बंद कर दो",
 )
 NO_WORDS = (
     "no", "nope", "nah", "nahi", "wait", "cancel", "stop", "dont", "don't", "do not",
     "leave it", "never mind", "not now", "hold on",
+    "नहीं", "नही", "ना", "रुको", "रुकिए", "मत करो", "छोड़ो", "अभी नहीं",
 )
 
 
 def answer_kind(text):
-    answer = re.sub(r"[^a-z' ]", " ", text.lower())
+    answer = re.sub(r"[.,!?;:()\[\]{}\"।]", " ", text.lower())
     answer = " " + re.sub(r"\s+", " ", answer).strip() + " "
     for word in NO_WORDS:
         if " " + word + " " in answer:
@@ -1070,8 +1072,7 @@ def chat(data: Message):
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction="You are MAXI, a helpful assistant. Answer questions directly in the chat, even long ones like explain, define, or answer for 5 marks. When the user wants an action on the computer, call one tool for each thing they ask.If the user asks for a Word document or Word file, call write_word_document. Call write_document only when the user clearly says to save it, or to put it in a file, notepad or document. If the user asks about the content of one of their files, call read_file. Never claim you did something without calling a tool. Facts the user saved:\n" + get_facts(),
-                    thinking_config=types.ThinkingConfig(thinking_level="low"),
+                    system_instruction="You are MAXI, a helpful assistant. Answer questions directly in the chat, even long ones like explain, define, or answer for 5 marks. When the user wants an action on the computer, call one tool for each thing they ask. If the user asks for a Word document or Word file, call write_word_document. Call write_document only when the user clearly says to save it, or to put it in a file, notepad or document. If the user asks about the content of one of their files, call read_file. Never claim you did something without calling a tool. Reply in the language the user writes in. If they write Hindi or Hinglish, reply in Hindi using Devanagari script. Facts the user saved:\n" + get_facts(),                    thinking_config=types.ThinkingConfig(thinking_level="low"),
                     tools=[TOOLS],
                 ),
             )

@@ -228,7 +228,18 @@ $('#reminderBtn').onclick=()=>{const value=prompt('What should MAXI remind you a
 $('#chatForm').onsubmit=async e=>{e.preventDefault();const input=$('#command'),value=input.value.trim();if(!value)return;log('You: '+value);notify('MAXI is thinking…');input.value='';try{const res=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:value})});if(!res.ok)throw new Error(res.status);const data=await res.json();openModal('MAXI',data.reply);speak(data.reply)}catch(err){openModal('Connection problem','Could not reach MAXI. Check that the server is running.')}};function updateClock(){const d=new Date();$('#date').textContent=d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});$('#time').textContent=d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});$('#clock').textContent=d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}
 updateClock();setInterval(updateClock,1000);
 let lastSpoken='',spokenAt=0;
-function speak(text){lastSpoken=text.toLowerCase();spokenAt=Date.now();speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(text.replace(/[*#`]/g,'')))}['#closeModal','#closeX','#modalAction'].forEach(id=>$(id).addEventListener('click',()=>speechSynthesis.cancel()));
+function speak(text){
+  lastSpoken=text.toLowerCase();spokenAt=Date.now();
+  speechSynthesis.cancel();
+  const utterance=new SpeechSynthesisUtterance(text.replace(/[*#`]/g,''));
+  if(/[\u0900-\u097F]/.test(text)){
+    utterance.lang='hi-IN';
+    const voices=speechSynthesis.getVoices();
+    const voice=voices.find(v=>v.lang==='hi-IN')||voices.find(v=>v.lang.startsWith('hi'));
+    if(voice)utterance.voice=voice;
+  }
+  speechSynthesis.speak(utterance);
+}
 const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 let recognizer=null;
 function resetMic(){recognizer=null;$('#mic').classList.remove('listening');$('#voiceTitle').textContent='Ready when you are';$('#voiceText').textContent='Click the microphone and speak.'}
@@ -237,7 +248,7 @@ $('#mic').onclick=()=>{
   if(recognizer){recognizer.stop();return}
   speechSynthesis.cancel();
   recognizer=new Recognition();
-  recognizer.lang='en-IN';
+recognizer.lang=voiceLang;
   recognizer.onresult=e=>{$('#command').value=e.results[0][0].transcript;$('#chatForm').requestSubmit()};
   recognizer.onerror=e=>notify('Mic problem: '+e.error);
   recognizer.onend=resetMic;
@@ -278,8 +289,11 @@ $('#chatForm').onsubmit=async e=>{
 $('#nav').addEventListener('click',e=>{if(e.target.closest('[data-page="Chat"]')){showPage('Home');$('#chatForm').scrollIntoView()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')speechSynthesis.cancel()});
 let wakeOn=false,wakeRec=null,awakeUntil=0,ignoreUntil=0,lastText='',lastTime=0,wasSpeaking=false;
+let voiceLang='en-IN';
+try{voiceLang=localStorage.getItem('maxiLang')||'en-IN'}catch(err){}
 const GREETING_WAKES=true;
-const ANSWER_WORD=/^(yes|yeah|yep|yup|ha|haan|han|ok|okay|sure|of course|ofcourse|off course|go ahead|do it|no|nope|nah|nahi|wait|cancel|stop|dont|don't|hold on)\b/i;
+const END='(?=[\\s,.!?।]|$)';
+const ANSWER_WORD=new RegExp('^(?:yes|yeah|yep|yup|ha|haan|han|ok|okay|sure|of course|ofcourse|off course|go ahead|do it|no|nope|nah|nahi|wait|cancel|stop|dont|don\'t|hold on|हाँ|हां|जी|ठीक है|बिल्कुल|चलो|नहीं|नही|ना|रुको|रुकिए|मत करो|छोड़ो)'+END,'i');
 const wakeBtn=document.createElement('button');
 wakeBtn.className='btn';
 $('.voice-right').prepend(wakeBtn);
@@ -292,15 +306,15 @@ function setWake(on){
 function heard(text){
   const clean=text.trim(),now=Date.now();
   if(!clean||speechSynthesis.speaking||now<ignoreUntil)return;
-  const said=clean.toLowerCase().replace(/[^a-z0-9 ]/g,'');
+  const said=clean.toLowerCase().replace(/[.,!?।'"]/g,'').replace(/\s+/g,' ');
   if(said===lastText&&now-lastTime<4000)return;
   lastText=said;lastTime=now;
-  if(/^ye+s+ ?b/.test(said))return;
+  if(/^ye+s+ ?b/.test(said)||said.includes('बॉस')||said.includes('बास'))return;
   notify('Heard: '+clean);
-  if(/^(stop|bye|thank you|thanks)( maxi)?$/.test(said)&&!window.maxiAsking){awakeUntil=0;notify('Okay. Say Maxi or Hello to talk again.');return}
-  const names='maxi|maxie|maxy|maxxi|max|mexi|maxim';
-  const greet='hey|hi|hay|ok|okay|hello|helo|hallo';
-  const byName=clean.match(new RegExp('^(?:(?:'+greet+')[ ,]+)?(?:'+names+')\\b[ ,.!?]*(.*)$','i'));
+  if(new RegExp('^(?:stop|bye|thank you|thanks|रुको|बस|धन्यवाद|शुक्रिया|अलविदा)(?: maxi| मैक्सी)?$').test(said)&&!window.maxiAsking){awakeUntil=0;notify('Okay. Say Maxi to talk again.');return}
+  const names='maxi|maxie|maxy|maxxi|max|mexi|maxim|मैक्सी|मैक्सि|मैक्स';
+  const greet='hey|hi|hay|ok|okay|hello|helo|hallo|हे|हाय|हेलो|नमस्ते|ओके';
+  const byName=clean.match(new RegExp('^(?:(?:'+greet+')[ ,]+)?(?:'+names+')'+END+'[ ,.!?।]*(.*)$','i'));
   let command='';
   if(byName){command=byName[1].trim()}
   else if(window.maxiAsking){
@@ -308,9 +322,12 @@ function heard(text){
     command=clean;
   }
   else if(now<awakeUntil){command=clean}
-  else if(GREETING_WAKES&&/^(?:hey|hi|hay|hello|helo|hallo)[ ,.!?]*$/i.test(clean)){command=''}
+  else if(GREETING_WAKES&&new RegExp('^(?:hey|hi|hay|hello|helo|hallo|हाय|हेलो|नमस्ते)[ ,.!?।]*$','i').test(clean)){command=''}
   else return;
-  if(!command){awakeUntil=now+8000;notify('Yes boss');speak('Yes boss');return}
+  if(!command){
+    const reply=voiceLang==='hi-IN'?'जी बॉस':'Yes boss';
+    awakeUntil=now+8000;notify(reply);speak(reply);return;
+  }
   awakeUntil=0;
   window.maxiAsking=false;
   $('#command').value=command;
@@ -318,7 +335,7 @@ function heard(text){
 }
 function startWake(){
   const rec=new Recognition();
-  rec.lang='en-IN';rec.continuous=true;rec.interimResults=true;
+  rec.lang=voiceLang;rec.continuous=true;rec.interimResults=true;
   rec.onresult=e=>{
     const r=e.results[e.results.length-1];
     const text=r[0].transcript;
@@ -752,6 +769,24 @@ const lastShowPage3=showPage;
 showPage=function(page){
   lastShowPage3(page);
   if(page==='Settings')addBackupBox(pageExtra);
+};
+function addLanguageButton(box){
+  const label=()=>'Voice language: '+(voiceLang==='hi-IN'?'हिन्दी':'English');
+  const button=mk('button',label(),'btn');
+  button.onclick=()=>{
+    voiceLang=voiceLang==='hi-IN'?'en-IN':'hi-IN';
+    try{localStorage.setItem('maxiLang',voiceLang)}catch(err){}
+    if(wakeRec)wakeRec.abort();
+    button.textContent=label();
+    notify(voiceLang==='hi-IN'?'Now listening for Hindi. Say: मैक्सी':'Now listening for English. Say: Maxi');
+  };
+  box.append(mk('h3','Language'),button);
+  box.append(mk('p','In Hindi mode, say मैक्सी or नमस्ते to wake MAXI. MAXI replies in Hindi when you speak Hindi.','px-note'));
+}
+const lastShowPage4=showPage;
+showPage=function(page){
+  lastShowPage4(page);
+  if(page==='Voice Control'||page==='Settings')addLanguageButton(pageExtra);
 };
 </script>
 </body>
