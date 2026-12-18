@@ -862,6 +862,84 @@ def edit_document_command(message, file_id):
         return "The AI is busy. Try again in a few minutes."
     saved = write_word_document(Path(name).stem + " edited", edited.strip())
     return saved + "\nYour original file was not changed."
+CITY = "Kundapura"  # change this to your own city
+
+
+def describe_weather(code):
+    if code == 0:
+        return "clear sky"
+    if code in (1, 2):
+        return "partly cloudy"
+    if code == 3:
+        return "cloudy"
+    if code in (45, 48):
+        return "foggy"
+    if 51 <= code <= 57:
+        return "drizzle"
+    if 61 <= code <= 67:
+        return "rain"
+    if 71 <= code <= 77 or code in (85, 86):
+        return "snow"
+    if 80 <= code <= 82:
+        return "rain showers"
+    if code >= 95:
+        return "thunderstorm"
+    return "mixed weather"
+
+
+def get_json(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "MAXI"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def weather_line():
+    try:
+        place = get_json(
+            "https://geocoding-api.open-meteo.com/v1/search?name=" + quote_plus(CITY) + "&count=1&language=en&format=json"
+        )["results"][0]
+        data = get_json(
+            "https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s" % (place["latitude"], place["longitude"])
+            + "&current=temperature_2m,weather_code"
+            + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+            + "&timezone=auto&forecast_days=1"
+        )
+        now, day = data["current"], data["daily"]
+        line = "Weather in %s: %d°C now, %s. Today %d° high and %d° low" % (
+            place["name"], round(now["temperature_2m"]), describe_weather(now["weather_code"]),
+            round(day["temperature_2m_max"][0]), round(day["temperature_2m_min"][0]),
+        )
+        chance = day["precipitation_probability_max"][0]
+        if chance is not None:
+            line += ", with a %d%% chance of rain" % chance
+        return line + "."
+    except Exception as error:
+        print("Weather error:", error)
+        return "I could not get the weather right now."
+
+
+def reminders_line():
+    with closing(sqlite3.connect(DB)) as db:
+        rows = db.execute("SELECT text, due FROM reminders ORDER BY due LIMIT 5").fetchall()
+    if not rows:
+        return "You have no reminders waiting."
+    items = [text + " at " + datetime.fromtimestamp(due).strftime("%d %b %I:%M %p") for text, due in rows]
+    return "Reminders waiting: " + "; ".join(items) + "."
+
+
+def briefing_command(message):
+    command = message.strip(" .!?").lower()
+    command = re.sub(r"\s+maxi$", "", command)
+    triggers = (
+        "good morning", "good afternoon", "good evening", "daily briefing", "morning briefing",
+        "my briefing", "brief me", "what is my day", "whats my day", "what's my day",
+    )
+    if command not in triggers:
+        return None
+    hour = datetime.now().hour
+    greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
+    today = datetime.now().strftime("%A, %d %B %Y")
+    return greeting + "! Today is " + today + ".\n" + weather_line() + "\n" + reminders_line()
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -940,7 +1018,7 @@ def chat(data: Message):
         edited = enhance_command(data.message, data.file) or edit_document_command(data.message, data.file)
         return {"reply": edited or answer_about_upload(data.file, data.message)}
     print("Message:", data.message, flush=True)
-    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message) or enhance_command(data.message)
+    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message) or enhance_command(data.message) or briefing_command(data.message)
     if result:
         return {"reply": result, "ask": bool(PENDING["action"])}
 

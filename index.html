@@ -728,6 +728,19 @@ window.fetch=function(url,options){
   }catch(err){}
   return baseFetch2(url,options);
 };
+const briefBtn=mk('button','☀ Daily briefing','btn reminder-btn');
+$('#reminderBtn').after(briefBtn);
+briefBtn.onclick=async()=>{
+  $('#chatForm').scrollIntoView();
+  const bubble=addBubble('maxi','Getting your briefing…');
+  try{
+    const res=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'daily briefing'})});
+    const data=await res.json();
+    bubble.textContent=data.reply;
+    speak(data.reply);
+  }catch(err){bubble.textContent='Could not reach MAXI. Check that the server is running.'}
+  chatLog.scrollTop=chatLog.scrollHeight;
+};
 </script>
 </body>
 </html>
