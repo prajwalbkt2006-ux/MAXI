@@ -1077,6 +1077,78 @@ def task_command(message):
             count = db.execute("DELETE FROM tasks WHERE done = 1").rowcount
         return "Cleared " + str(count) + " finished task(s)."
     return None
+TIME_PHRASES = {
+    "what time is it", "what's the time", "what is the time", "current time", "time please",
+    "tell me the time", "what time is it now", "what's the time now",
+}
+DATE_PHRASES = {
+    "what is the date", "what's the date", "what is the date today", "what's the date today",
+    "what day is it", "what day is it today", "today's date", "what is today's date",
+    "what's today's date", "date today", "what is today", "what's today",
+}
+BATTERY_PHRASES = {
+    "how is my battery", "how's my battery", "battery status", "battery level", "how much battery",
+    "how much battery is left", "battery percentage", "what is my battery", "what's my battery",
+}
+SYSTEM_PHRASES = {
+    "system status", "pc status", "how is my pc", "how's my pc", "how is my computer",
+    "how's my computer", "computer status",
+}
+STORAGE_PHRASES = {
+    "how much storage is left", "how much space is left", "storage left", "disk space",
+    "how much storage do i have", "how much disk space is left",
+}
+NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ten": 10,
+    "fifteen": 15, "twenty": 20, "thirty": 30, "sixty": 60,
+}
+UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600}
+UNITS = r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)"
+
+
+def status_command(message):
+    command = re.sub(r"\s+maxi$", "", message.strip(" .!?").lower())
+    if command in TIME_PHRASES:
+        return "It is " + datetime.now().strftime("%I:%M %p") + "."
+    if command in DATE_PHRASES:
+        return "Today is " + datetime.now().strftime("%A, %d %B %Y") + "."
+    if command in BATTERY_PHRASES:
+        battery = psutil.sensors_battery()
+        if battery is None:
+            return "This computer does not report a battery."
+        state = "charging" if battery.power_plugged else "not charging"
+        return "Battery is at " + str(round(battery.percent)) + "% and " + state + "."
+    if command in SYSTEM_PHRASES:
+        disk = psutil.disk_usage("C:\\")
+        return "CPU %d%%, memory %d%% used, storage %d%% used (%d GB free)." % (
+            psutil.cpu_percent(interval=0.5), psutil.virtual_memory().percent, disk.percent, disk.free // 1024**3,
+        )
+    if command in STORAGE_PHRASES:
+        disk = psutil.disk_usage("C:\\")
+        return "%d GB free of %d GB on drive C." % (disk.free // 1024**3, disk.total // 1024**3)
+    return None
+
+
+def timer_command(message):
+    command = message.strip(" .!?")
+    flags = re.IGNORECASE
+    match = (
+        re.fullmatch(r"(?:set|start)\s+(?:a\s+)?timer\s+(?:for\s+)?(\w+)\s*" + UNITS, command, flags)
+        or re.fullmatch(r"(?:set|start)\s+(?:a\s+)?(\w+)[\s-]*" + UNITS + r"\s+timer", command, flags)
+        or re.fullmatch(r"timer\s+(?:for\s+)?(\w+)\s*" + UNITS, command, flags)
+    )
+    if not match:
+        return None
+    token, unit = match.group(1).lower(), match.group(2).lower()
+    amount = int(token) if token.isdigit() else NUMBER_WORDS.get(token)
+    if not amount:
+        return None
+    seconds = amount * UNIT_SECONDS[unit[0]]
+    if seconds > 24 * 3600:
+        return "That is too long for a timer. Use a reminder instead."
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("INSERT INTO reminders (text, due) VALUES (?, ?)", ("your timer is done", time.time() + seconds))
+    return "Timer set for " + str(amount) + " " + unit + "."
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -1161,7 +1233,7 @@ def chat(data: Message):
         edited = enhance_command(data.message, data.file) or edit_document_command(data.message, data.file)
         return {"reply": edited or answer_about_upload(data.file, data.message)}
     print("Message:", data.message, flush=True)
-    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message) or enhance_command(data.message) or briefing_command(data.message) or backup_command(data.message) or task_command(data.message)
+    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message) or enhance_command(data.message) or briefing_command(data.message) or backup_command(data.message) or task_command(data.message) or status_command(data.message) or timer_command(data.message)
     if result:
         return {"reply": result, "ask": bool(PENDING["action"])}
 
@@ -1175,7 +1247,7 @@ def chat(data: Message):
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    system_instruction="You are MAXI, a helpful assistant. Answer questions directly in the chat, even long ones like explain, define, or answer for 5 marks. When the user wants an action on the computer, call one tool for each thing they ask. If the user asks for a Word document or Word file, call write_word_document. Call write_document only when the user clearly says to save it, or to put it in a file, notepad or document. If the user asks about the content of one of their files, call read_file. Never claim you did something without calling a tool. Reply in the language the user writes in. If they write Hindi or Hinglish, reply in Hindi using Devanagari script. Facts the user saved:\n" + get_facts(),                    thinking_config=types.ThinkingConfig(thinking_level="low"),
+                    system_instruction="Current date and time: " + datetime.now().strftime("%A, %d %B %Y, %I:%M %p") + ". You are MAXI, a helpful assistant. Answer questions directly in the chat, even long ones like explain, define, or answer for 5 marks. When the user wants an action on the computer, call one tool for each thing they ask. If the user asks for a Word document or Word file, call write_word_document. Call write_document only when the user clearly says to save it, or to put it in a file, notepad or document. If the user asks about the content of one of their files, call read_file. Never claim you did something without calling a tool. Reply in the language the user writes in. If they write Hindi or Hinglish, reply in Hindi using Devanagari script. Facts the user saved:\n" + get_facts(),
                     tools=[TOOLS],
                 ),
             )
