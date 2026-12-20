@@ -788,6 +788,45 @@ showPage=function(page){
   lastShowPage4(page);
   if(page==='Voice Control'||page==='Settings')addLanguageButton(pageExtra);
 };
+const taskBox=document.createElement('div');
+taskBox.style.cssText='max-width:720px;margin:18px 0';
+pageExtra.after(taskBox);
+function postJson(url,body){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}
+async function renderTasks(box){
+  box.textContent='Loading…';
+  try{
+    const tasks=(await getJson('/api/tasks')).tasks;
+    box.textContent='';
+    const title=mk('h3','To-do list');
+    title.style.cssText='margin:20px 0 8px;font-size:15px';
+    box.append(title);
+    const form=mk('div','','px-row');
+    const input=document.createElement('input');input.placeholder='New task, for example buy a notebook';
+    const add=mk('button','Add','btn primary');
+    const run=async()=>{const v=input.value.trim();if(!v)return;await postJson('/api/tasks',{text:v});renderTasks(box)};
+    add.onclick=run;input.onkeydown=e=>{if(e.key==='Enter')run()};
+    form.append(input,add);box.append(form);
+    if(!tasks.length)box.append(mk('p','No tasks yet.','px-note'));
+    tasks.forEach(t=>{
+      const row=mk('div','','px-row');
+      const label=mk('span',(t.done?'✓ ':'')+t.text);
+      if(t.done)label.style.opacity='.55';
+      const done=mk('button',t.done?'Undo':'Done','btn');
+      done.onclick=async()=>{await postJson('/api/tasks/toggle',{id:t.id});renderTasks(box)};
+      const del=mk('button','Delete','btn');
+      del.onclick=async()=>{await fetch('/api/tasks/'+t.id,{method:'DELETE'});renderTasks(box)};
+      const actions=mk('span');actions.style.cssText='display:flex;gap:8px';
+      actions.append(done,del);
+      row.append(label,actions);box.append(row);
+    });
+  }catch(err){box.textContent='Could not load tasks. Check that the server is running.'}
+}
+const lastShowPage5=showPage;
+showPage=function(page){
+  lastShowPage5(page);
+  taskBox.textContent='';
+  if(page==='Daily Planner')renderTasks(taskBox);
+};
 </script>
 </body>
 </html>

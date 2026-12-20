@@ -943,7 +943,7 @@ def briefing_command(message):
     hour = datetime.now().hour
     greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
     today = datetime.now().strftime("%A, %d %B %Y")
-    return greeting + "! Today is " + today + ".\n" + weather_line() + "\n" + reminders_line()
+    return greeting + "! Today is " + today + ".\n" + weather_line() + "\n" + reminders_line() + "\n" + tasks_summary()
 BACKUPS = NOTES.parent / "MAXI Backups"
 
 
@@ -980,6 +980,103 @@ def backup_command(message):
     except Exception as error:
         print("Backup error:", error)
         return "I could not make the backup. See maxi.log for details."
+with closing(sqlite3.connect(DB)) as db, db:
+    db.execute("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, text TEXT, done INTEGER DEFAULT 0)")
+
+
+def open_tasks():
+    with closing(sqlite3.connect(DB)) as db:
+        return db.execute("SELECT id, text FROM tasks WHERE done = 0 ORDER BY id").fetchall()
+
+
+def add_task(text):
+    text = text.strip(" .!?")[:200]
+    if not text:
+        return "What should I add?"
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("INSERT INTO tasks (text) VALUES (?)", (text,))
+    return "Added to your task list: " + text
+
+
+def find_open_task(text):
+    word = text.strip(" .!?").lower()
+    return word, [(i, t) for i, t in open_tasks() if word and word in t.lower()]
+
+
+def complete_task(text):
+    word, matches = find_open_task(text)
+    if not matches:
+        return "I could not find an open task with " + word + " in it."
+    if len(matches) > 1:
+        return "More than one task matches. Be more specific:\n" + "\n".join(t for _, t in matches[:5])
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("UPDATE tasks SET done = 1 WHERE id = ?", (matches[0][0],))
+    return "Marked as done: " + matches[0][1]
+
+
+def remove_task(text):
+    word, matches = find_open_task(text)
+    if not matches:
+        return "I could not find an open task with " + word + " in it."
+    if len(matches) > 1:
+        return "More than one task matches. Be more specific:\n" + "\n".join(t for _, t in matches[:5])
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("DELETE FROM tasks WHERE id = ?", (matches[0][0],))
+    return "Removed from your list: " + matches[0][1]
+
+
+def tasks_line():
+    rows = open_tasks()
+    if not rows:
+        return "Your task list is empty."
+    return "Your open tasks:\n" + "\n".join(f"{n}. {t}" for n, (_, t) in enumerate(rows[:15], 1))
+
+
+def tasks_summary():
+    rows = open_tasks()
+    if not rows:
+        return "You have no open tasks."
+    first = "; ".join(t for _, t in rows[:3])
+    return f"You have {len(rows)} open task(s). First: {first}."
+
+
+TASK_WORDS = r"(?:to-?do|to do|task|tasks)"
+
+
+def task_command(message):
+    command = message.strip(" .!?")
+    flags = re.IGNORECASE
+
+    match = (
+        re.fullmatch(r"(?:please\s+)?add\s+(.+?)\s+(?:to|on|in)\s+(?:my\s+)?" + TASK_WORDS + r"(?:\s+list)?", command, flags)
+        or re.fullmatch(r"(?:add|new|create)\s+(?:a\s+)?(?:task|to-?do|todo)[:\s]+(.+)", command, flags)
+    )
+    if match:
+        return add_task(match.group(1))
+
+    if (
+        re.fullmatch(r"(?:show|list|read)(?:\s+me)?(?:\s+my)?\s+" + TASK_WORDS + r"(?:\s+list)?", command, flags)
+        or re.fullmatch(r"what(?:'s|\s+is|\s+are)?\s+(?:on\s+)?my\s+" + TASK_WORDS + r"(?:\s+list)?", command, flags)
+        or re.fullmatch(r"my\s+" + TASK_WORDS + r"(?:\s+list)?", command, flags)
+    ):
+        return tasks_line()
+
+    match = (
+        re.fullmatch(r"mark\s+(.+?)\s+(?:as\s+)?(?:done|complete|completed|finished)", command, flags)
+        or re.fullmatch(r"(?:tick off|check off|cross off|complete task|finish task)\s+(.+)", command, flags)
+    )
+    if match:
+        return complete_task(match.group(1))
+
+    match = re.fullmatch(r"(?:remove|delete)\s+(.+?)\s+from\s+(?:my\s+)?" + TASK_WORDS + r"(?:\s+list)?", command, flags)
+    if match:
+        return remove_task(match.group(1))
+
+    if re.fullmatch(r"clear\s+(?:my\s+)?(?:completed|done|finished)\s+" + TASK_WORDS, command, flags):
+        with closing(sqlite3.connect(DB)) as db, db:
+            count = db.execute("DELETE FROM tasks WHERE done = 1").rowcount
+        return "Cleared " + str(count) + " finished task(s)."
+    return None
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -1004,6 +1101,8 @@ TOOLS = types.Tool(function_declarations=[
     declare("read_picture", "Read a photo, screenshot, image or scanned PDF by a word in its file name, and answer the user's question about it, such as reading the text in it. Use an empty string for word to use the newest picture", word="string"),  
     declare("summarize_page", "Read a web page by its address and summarize it. Use when the user gives a website address and asks to summarize or read it", url="string"),    
     declare("close_app", "Ask to close an open app. This only asks the user for confirmation and never closes anything by itself", name="string"),
+    declare("add_task", "Add an item to the user's to-do list", text="string"),
+    declare("complete_task", "Mark an item on the user's to-do list as done", text="string"),
     declare("look_at_screen", "Look at the user's screen and answer a question about it, such as explaining an error message or reading text shown on screen", question="string"),
 ])
 
@@ -1032,6 +1131,10 @@ def run_tool(name, args):
         return summarize_page(args["url"], "Summarize this page.")
     if name == "close_app":
         return close_command("close " + args["name"])
+    if name == "add_task":
+        return add_task(args["text"])
+    if name == "complete_task":
+        return complete_task(args["text"])
     if name == "write_document":
         return write_document(args["title"], args["content"])
     return None
@@ -1058,7 +1161,7 @@ def chat(data: Message):
         edited = enhance_command(data.message, data.file) or edit_document_command(data.message, data.file)
         return {"reply": edited or answer_about_upload(data.file, data.message)}
     print("Message:", data.message, flush=True)
-    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message) or enhance_command(data.message) or briefing_command(data.message) or backup_command(data.message)
+    result =confirm_command(data.message) or open_app(data.message) or set_reminder(data.message) or open_website(data.message) or find_files(data.message) or remember(data.message) or pc_control(data.message) or read_command(data.message) or screen_command(data.message) or open_file_command(data.message) or word_command(data.message) or email_command(data.message) or picture_command(data.message) or page_command(data.message) or close_command(data.message) or list_apps_command(data.message) or enhance_command(data.message) or briefing_command(data.message) or backup_command(data.message) or task_command(data.message)
     if result:
         return {"reply": result, "ask": bool(PENDING["action"])}
 
@@ -1211,3 +1314,34 @@ async def api_upload(request: Request):
     while len(UPLOADS) > 5:
         UPLOADS.pop(next(iter(UPLOADS)))
     return {"ok": True, "id": file_id, "name": name}
+
+class TaskItem(BaseModel):
+    text: str = ""
+    id: int = 0
+
+
+@app.get("/api/tasks")
+def api_tasks():
+    with closing(sqlite3.connect(DB)) as db:
+        rows = db.execute("SELECT id, text, done FROM tasks ORDER BY done, id").fetchall()
+    return {"tasks": [{"id": i, "text": t, "done": bool(d)} for i, t, d in rows]}
+
+
+@app.post("/api/tasks")
+def api_add_task(data: TaskItem):
+    add_task(data.text)
+    return {"ok": True}
+
+
+@app.post("/api/tasks/toggle")
+def api_toggle_task(data: TaskItem):
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("UPDATE tasks SET done = 1 - done WHERE id = ?", (data.id,))
+    return {"ok": True}
+
+
+@app.delete("/api/tasks/{task_id}")
+def api_delete_task(task_id: int):
+    with closing(sqlite3.connect(DB)) as db, db:
+        db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+    return {"ok": True}
