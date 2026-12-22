@@ -1,4 +1,5 @@
 import os
+import threading
 import tempfile
 import zipfile
 import uuid
@@ -113,6 +114,8 @@ def due_reminders():
     with closing(sqlite3.connect(DB)) as db, db:
         rows = db.execute("SELECT text FROM reminders WHERE due <= ?", (now,)).fetchall()
         db.execute("DELETE FROM reminders WHERE due <= ?", (now,))
+    for row in rows:
+        telegram_notify("Reminder: " + row[0])
     return {"reminders": [row[0] for row in rows]}
 SITES = {
     "youtube": "https://www.youtube.com",
@@ -1214,6 +1217,86 @@ def clipboard_command(message):
         text = get_clipboard().strip()
         return "Your clipboard says:\n" + text[:800] if text else "Your clipboard has no text."
     return clipboard_task(command)
+TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
+TELEGRAM_OWNER = os.getenv("TELEGRAM_OWNER_ID", "")
+REMOTE_HELP = (
+    "MAXI on Telegram can answer questions, give your daily briefing (say: good morning), "
+    "show and add tasks, set reminders and timers, save facts (remember that ...), "
+    "and tell you the time, date or battery. For safety it cannot open apps, read files "
+    "or take screenshots from here."
+)
+
+
+def telegram_call(method, payload=None, wait=15):
+    url = "https://api.telegram.org/bot" + TELEGRAM_TOKEN + "/" + method
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=wait) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def telegram_send(chat_id, text):
+    try:
+        telegram_call("sendMessage", {"chat_id": chat_id, "text": text[:4000]})
+    except Exception as error:
+        print("Telegram send error:", type(error).__name__)
+
+
+def telegram_notify(text):
+    if TELEGRAM_TOKEN and TELEGRAM_OWNER:
+        telegram_send(TELEGRAM_OWNER, text)
+
+
+def remote_reply(text):
+    command = text.strip()
+    if command.lower() in ("/start", "/help", "help"):
+        return REMOTE_HELP
+    for handler in (briefing_command, task_command, status_command, timer_command, remember, set_reminder):
+        result = handler(command)
+        if result:
+            return result
+    answer = ask_ai(
+        "Current date and time: " + datetime.now().strftime("%A, %d %B %Y, %I:%M %p") + ". "
+        "You are MAXI, a helpful assistant replying through Telegram. Keep answers short and simple. "
+        "Reply in the language the user writes in. Facts the user saved:\n" + get_facts()
+        + "\n\nUser message: " + command
+    )
+    return answer or "The AI is busy. Try again in a few minutes."
+
+
+def telegram_loop():
+    offset = None
+    try:
+        latest = telegram_call("getUpdates", {"offset": -1, "timeout": 0}).get("result", [])
+        if latest:
+            offset = latest[-1]["update_id"] + 1
+    except Exception as error:
+        print("Telegram start error:", type(error).__name__)
+    while True:
+        try:
+            payload = {"timeout": 25}
+            if offset is not None:
+                payload["offset"] = offset
+            for update in telegram_call("getUpdates", payload, wait=40).get("result", []):
+                offset = update["update_id"] + 1
+                message = update.get("message") or {}
+                text = message.get("text")
+                chat_id = str((message.get("chat") or {}).get("id", ""))
+                if not text or not chat_id:
+                    continue
+                if not TELEGRAM_OWNER:
+                    telegram_send(
+                        chat_id,
+                        "Your chat id is " + chat_id + ". If you are the owner, add TELEGRAM_OWNER_ID="
+                        + chat_id + " to the .env file and restart MAXI.",
+                    )
+                elif chat_id == TELEGRAM_OWNER:
+                    telegram_send(chat_id, remote_reply(text))
+                else:
+                    print("Telegram: ignored a message from an unknown chat")
+        except Exception as error:
+            print("Telegram loop error:", type(error).__name__)
+            time.sleep(5)
 def declare(tool_name, description, **inputs):
     return {
         "name": tool_name,
@@ -1485,3 +1568,6 @@ def api_delete_task(task_id: int):
     with closing(sqlite3.connect(DB)) as db, db:
         db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
     return {"ok": True}
+
+if TELEGRAM_TOKEN:
+    threading.Thread(target=telegram_loop, daemon=True).start()
